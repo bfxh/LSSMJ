@@ -1,0 +1,10 @@
+[package]
+name = "vf-gfx"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "404 渲染参数核：昼夜/天穹/画质档/材质配方/水下雾与调色——零 bevy、零 GPU，只产参数"
+
+[dependencies]
+glam = "0.32"
+voxel_core = { path = "../voxel-core" }

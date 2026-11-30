@@ -1,0 +1,14 @@
+[package]
+name = "voxel_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "404 建模核：模块/装配/旋转/放置/连接 + 物理/水/时钟（纯逻辑，零引擎依赖）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+ahash = "0.8"
+
+[dev-dependencies]
+paste = "1"
