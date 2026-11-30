@@ -1,0 +1,14 @@
+kind,iter,psnr_train,psnr_held,sec_per_iter,note
+train,0,16.78,16.74,0.0000,ckpt
+train,5,22.68,22.10,0.1085,ckpt
+train,10,25.00,24.70,0.1068,ckpt
+train,25,29.14,28.28,0.1068,ckpt
+train,50,31.72,30.85,0.1075,ckpt
+train,100,33.00,31.81,0.1090,ckpt
+train,200,33.59,33.94,0.1094,ckpt
+train,400,33.11,33.06,0.1098,ckpt
+train,600,32.02,31.66,0.1104,ckpt
+train,1200,30.24,28.80,0.1116,ckpt
+train,2000,28.26,25.85,0.1130,ckpt
+end2end,200,33.42,25.85,0.0000,layout=l0_20B
+gt_quant,0,47.16,0.00,0.0000,same_chain

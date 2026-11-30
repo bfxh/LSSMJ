@@ -1,0 +1,16 @@
+arm,desc,err_pct,ratio_to_base,n_hit
+B 基准（精确）,3.71,100,3174
+法线 8bit,3.71,100,3174
+法线 10bit,3.71,100,3174
+albedo 8bit,3.72,100,3174
+位置=像素中心,3.72,100,3174
+全部量化,3.85,104,3174
+B vs truth-no-gather,88.09,2371,0
+buf RadN(4)/1spp,3.71,100,3174
+buf RadN(4)/8,4,3.43,92,3174
+truth 1spp,3.71,100,3174
+truth 4spp,3.07,83,3174
+truth 8spp,3.00,81,3174
+truth 16spp,2.90,78,3174
+truth 32spp,2.88,78,3174
+truth 64spp,2.86,77,3174

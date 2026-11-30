@@ -1,0 +1,13 @@
+[package]
+name = "depth-contract"
+version = "0.1.0"
+edition = "2024"
+description = "mesh + 3DGS 混合渲染的深度契约验证件（零依赖 CPU 光栅）"
+
+[dependencies]
+
+[profile.release]
+opt-level = 1
+codegen-units = 16
+lto = false
+debug = false

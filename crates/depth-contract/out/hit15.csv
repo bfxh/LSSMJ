@@ -1,0 +1,5 @@
+alb,cross,n,err_same_pct,cone_spread_pct,err_vs_direct
+0.52,cross,297,16.34,7.30,31.67
+0.52,clear,2879,14.56,5.11,48.66
+0.05,cross,297,15.98,7.44,32.10
+0.05,clear,2879,14.42,5.10,48.84

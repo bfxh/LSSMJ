@@ -1,0 +1,22 @@
+variant,mean_pct,mae,rel_pct
+truth,100.0,0.0000,0.0
+A_ssr_no_fallback,99.2,0.0062,7.1
+A_ssr_sky_fallback,99.5,0.0060,6.9
+B_ssr_sky_fallback,100.1,0.0001,0.2
+all_irradiance_fallback,172.1,0.0542,74.5
+A_pixels,3192,,
+B_pixels,3477,,
+A_hit_pct,99.5,,
+A_offscreen_pct,0.1,,
+A_geo_false_hit_pct,0.1,,
+B_false_hit_pct,0.4,,
+cam2_floor_hit_pct,99.0,,
+cam2_floor_err_pct,7.7,,
+cam3_wall_hit_pct,7.2,,
+cam3_wall_offscreen_pct,92.8,,
+cam3_wall_nofb_pct,8.2,,
+cam3_wall_err_pct,52.1,,
+thickness 0.02,47.6,22.0,0.0
+thickness 0.05,47.8,22.0,0.1
+thickness 0.20,47.9,21.9,0.1
+thickness 0.80,48.1,21.8,0.3

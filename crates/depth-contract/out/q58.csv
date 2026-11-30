@@ -1,0 +1,12 @@
+kind,psnr_db,max_diff,mae,extra
+iso_vs_ref,23.46,0.3916,0.0441,radius_mean=6.76
+ewa_vs_ref,38.65,0.1087,0.0064,radius_mean=8.98
+iso_max_vs_ref,36.63,0.2290,0.0076,radius=max_axis
+ewa_cull_vs_ewa,120.00,0.0000,0.0000,kept=16384
+ref_cost_s,3.13,0.00,0.00,ss=4
+band0_vs_band3,39.20,0.0570,0.0085,bands=0
+band1_vs_band3,43.64,0.0358,0.0051,bands=1
+band2_vs_band3,49.43,0.0158,0.0026,bands=2
+time_iso,0.558,0.00,0.00,speedup=1.00x
+time_ewa,0.932,0.00,0.00,speedup=0.60x
+time_ewa_cull,0.937,0.00,0.00,speedup=0.60x
