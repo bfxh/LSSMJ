@@ -22,13 +22,28 @@ struct Vertex {
     color: [u8; 4],
 }
 
+#[derive(Default)]
+struct InputQueue {
+    events: Vec<InputEvent>,
+}
+
+impl InputQueue {
+    fn push(&mut self, event: InputEvent) {
+        self.events.push(event);
+    }
+
+    fn drain(&mut self) -> Vec<InputEvent> {
+        std::mem::take(&mut self.events)
+    }
+}
+
 pub struct SurfaceBackend {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
-    inputs: Vec<InputEvent>,
+    inputs: InputQueue,
     adapter_name: String,
 }
 
@@ -145,7 +160,7 @@ impl SurfaceBackend {
             device,
             queue,
             pipeline,
-            inputs: Vec::new(),
+            inputs: InputQueue::default(),
             adapter_name: adapter.get_info().name,
         })
     }
@@ -167,8 +182,14 @@ impl SurfaceBackend {
     }
 
     pub fn with_inputs(mut self, inputs: Vec<InputEvent>) -> Self {
-        self.inputs = inputs;
+        self.inputs = InputQueue { events: inputs };
         self
+    }
+
+    /// Platform shell pushes routed input events; the engine drains them via
+    /// `ViewBackend::drain_input` on its next frame.
+    pub fn push_input(&mut self, event: InputEvent) {
+        self.inputs.push(event);
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -272,7 +293,7 @@ impl ViewBackend for SurfaceBackend {
     }
 
     fn drain_input(&mut self) -> Vec<InputEvent> {
-        std::mem::take(&mut self.inputs)
+        self.inputs.drain()
     }
 }
 
@@ -370,5 +391,20 @@ mod tests {
         let mut changed = scene.clone();
         changed.ui[0].rect[0] += 1.0;
         assert_ne!(hash_draw_list(&changed, 32, 32), first);
+    }
+
+    #[test]
+    fn input_queue_drains_once() {
+        let mut queue = InputQueue::default();
+        queue.push(InputEvent {
+            frame_id: 7,
+            kind: lssmj_view::InputKind::Pointer,
+            hit: Some(11),
+            text: Some("down".to_owned()),
+        });
+        let first = queue.drain();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].hit, Some(11));
+        assert!(queue.drain().is_empty());
     }
 }

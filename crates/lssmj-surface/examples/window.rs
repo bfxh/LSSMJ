@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use lssmj_input::{InputRouter, RawInput};
 use lssmj_surface::SurfaceBackend;
 use lssmj_view::{
     AssetId, CameraState, EntityId, FrameId, InstanceView, SceneFrame, UiItem, ViewBackend,
@@ -17,7 +18,7 @@ use lssmj_view::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
@@ -26,6 +27,8 @@ struct App {
     instance: Option<wgpu::Instance>,
     window: Option<Arc<Window>>,
     backend: Option<SurfaceBackend>,
+    router: Option<InputRouter>,
+    cursor: (f32, f32),
     frame_id: u64,
     started: Instant,
 }
@@ -36,8 +39,20 @@ impl App {
             instance: None,
             window: None,
             backend: None,
+            router: None,
+            cursor: (0.0, 0.0),
             frame_id: 0,
             started: Instant::now(),
+        }
+    }
+
+    fn push_raw(&mut self, raw: RawInput) {
+        let Some(router) = self.router.as_mut() else {
+            return;
+        };
+        let event = router.route(raw);
+        if let Some(backend) = self.backend.as_mut() {
+            backend.push_input(event);
         }
     }
 }
@@ -76,6 +91,7 @@ impl ApplicationHandler for App {
         self.instance = Some(instance);
         self.window = Some(window);
         self.backend = Some(backend);
+        self.router = Some(InputRouter::new(0, Vec::new()));
         if let Some(window) = self.window.as_ref() {
             window.request_redraw();
         }
@@ -100,23 +116,69 @@ impl ApplicationHandler for App {
                     }
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = (position.x as f32, position.y as f32);
+                self.push_raw(RawInput::PointerMove {
+                    x: self.cursor.0,
+                    y: self.cursor.1,
+                });
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let raw = if state == ElementState::Pressed {
+                    RawInput::PointerDown {
+                        x: self.cursor.0,
+                        y: self.cursor.1,
+                    }
+                } else {
+                    RawInput::PointerUp {
+                        x: self.cursor.0,
+                        y: self.cursor.1,
+                    }
+                };
+                self.push_raw(raw);
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                self.push_raw(RawInput::Ime { text });
+            }
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
-                        logical_key: Key::Named(NamedKey::Escape),
+                        logical_key,
                         state: ElementState::Pressed,
                         ..
                     },
                 ..
-            } => event_loop.exit(),
-            WindowEvent::RedrawRequested => {
-                let Some(backend) = self.backend.as_mut() else {
+            } => {
+                if logical_key == Key::Named(NamedKey::Escape) {
+                    event_loop.exit();
                     return;
-                };
+                }
+                self.push_raw(RawInput::Key {
+                    key: format!("{logical_key:?}"),
+                });
+            }
+            WindowEvent::RedrawRequested => {
                 self.frame_id += 1;
                 let frame = scene_frame(self.frame_id);
-                match backend.submit(&frame) {
+                let result = match self.backend.as_mut() {
+                    Some(backend) => backend.submit(&frame),
+                    None => return,
+                };
+                match result {
                     Ok(output) => {
+                        if let Some(router) = self.router.as_mut() {
+                            router.set_frame(output.frame_id, output.hits.clone());
+                        }
+                        if let Some(backend) = self.backend.as_mut() {
+                            let drained = backend.drain_input();
+                            if !drained.is_empty() {
+                                println!("input: {drained:?}");
+                            }
+                        }
                         if self.frame_id.is_multiple_of(60) {
                             let elapsed = self.started.elapsed().as_secs_f32();
                             println!(

@@ -1,0 +1,9 @@
+[package]
+name = "lssmj-input"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "D-03 input routing: raw platform input -> lssmj-view InputEvent with hit-testing"
+
+[dependencies]
+lssmj-view = { path = "../lssmj-view" }

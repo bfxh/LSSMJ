@@ -14,3 +14,4 @@ bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 winit = "0.30"
+lssmj-input = { path = "../lssmj-input" }

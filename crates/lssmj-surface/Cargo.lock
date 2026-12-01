@@ -732,10 +732,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lssmj-input"
+version = "0.1.0"
+dependencies = [
+ "lssmj-view",
+]
+
+[[package]]
 name = "lssmj-surface"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "lssmj-input",
  "lssmj-view",
  "lssmj-view-cpu",
  "pollster",
