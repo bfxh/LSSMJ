@@ -1,0 +1,321 @@
+//! 一帧的**渲染计划**：把「时钟 + 画质档 + 水下」压成一个纯数据快照。
+//!
+//! 拆 bevy 的核心动作就在这里：原来 `day_night`、`apply_quality`、`water` 三个系统
+//! 各自去改 `DirectionalLight` / `DistanceFog` / `ColorGrading` / `Bloom` /
+//! `Msaa` / `Camera`，写入顺序决定最终画面（`illuminance` 就被两个系统同时写过）。
+//! 现在只允许**一个来源**：`RenderPlan::assemble` 每帧算一次，引擎读它、照它办。
+//!
+//! 口径不变：色是 sRGB 分量，太阳照度是 lux，t ∈ [0,1) 的一天。
+
+use glam::Vec3;
+
+use crate::clock::GameClock;
+use crate::quality::{
+    AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, QualityLevel, QualityProfile,
+    SmaaPreset, SsaoLevel, Tonemap,
+};
+use crate::sky::{SkyParams, air_fog_color, sky_params_at};
+use crate::water::{select_view_fx, underwater_at};
+
+/// 阴影配置（原 `CascadeShadowConfigBuilder` 的四个数值）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShadowSpec {
+    /// 每级级联的阴影贴图边长
+    pub map_size: u32,
+    /// 级联数量
+    pub cascades: u8,
+    /// 阴影最远距离（米）
+    pub max_distance: f32,
+    /// 第一级级联远平面（米）
+    pub first_bound: f32,
+}
+
+/// 一帧的渲染计划。引擎侧的 `apply_plan` 只需按字段逐项落实。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderPlan {
+    /// 游戏时刻（0 午夜 / 0.25 日出 / 0.5 正午 / 0.75 日落）
+    pub t: f32,
+    /// 天穹 + 太阳盘参数（唯一数据源）
+    pub sky: SkyParams,
+    /// 方向光照度（lux）——**唯一来源**：天穹关键帧的 `sun_intensity`。
+    /// 画质档里的 `sun_illuminance` 只在"没有昼夜系统"时兜底，不允许再当第二写入方。
+    pub sun_lux: f32,
+    /// 方向光颜色（线性）
+    pub sun_color: Vec3,
+    /// 距离雾（水上线性 / 水下指数）
+    pub fog: FogSpec,
+    /// 调色（水上轻调 / 水下压青绿）
+    pub grading: GradingParams,
+    /// Bloom；`None` = 该档关闭
+    pub bloom: Option<BloomParams>,
+    /// 相机曝光 EV100（场景走物理单位，必须靠它压回 tonemapper 区间）
+    pub exposure_ev100: f32,
+    /// 抗锯齿方式
+    pub aa: AntiAlias,
+    /// MSAA 采样数（1 = 关；本项目全程 1，走后期 AA）
+    pub msaa_samples: u8,
+    /// SSAO 档；`None` = 关
+    pub ssao: Option<SsaoLevel>,
+    /// 级联阴影
+    pub shadow: ShadowSpec,
+    /// 接触阴影
+    pub contact_shadows: bool,
+    /// 体积雾步进次数；`None` = 关
+    pub volumetric_steps: Option<u32>,
+    pub depth_of_field: bool,
+    pub motion_blur: bool,
+    pub tonemap: Tonemap,
+    /// 本帧相机是否在水下
+    pub underwater: bool,
+}
+
+impl RenderPlan {
+    /// 主入口：给时刻、画质档、相机高度与该处水面高度，算出这一帧该长什么样。
+    pub fn assemble(
+        t: f32,
+        quality: QualityLevel,
+        cam_y: f32,
+        surface_y: Option<f32>,
+    ) -> Self {
+        let t = t.rem_euclid(1.0);
+        let profile = QualityProfile::of(quality);
+        let sky = sky_params_at(t);
+        let underwater = underwater_at(cam_y, surface_y);
+        let (fog, grading) = select_view_fx(underwater, air_fog_color(&sky));
+        Self {
+            t,
+            // 方向光照度以天穹为准：原实现里 day_night 与 apply_quality 各写一次，
+            // 谁后跑谁赢，画面随调度顺序抖。单来源后不可能再出现。
+            sun_lux: sky.sun_intensity,
+            sun_color: sky.sun_color,
+            sky,
+            fog,
+            grading,
+            bloom: profile.bloom,
+            exposure_ev100: EXPOSURE_EV100,
+            aa: profile.aa,
+            msaa_samples: profile.msaa_samples,
+            ssao: profile.ssao,
+            shadow: ShadowSpec {
+                map_size: profile.shadow_map_size,
+                cascades: profile.shadow_cascades,
+                max_distance: profile.shadow_max_distance,
+                first_bound: profile.shadow_first_bound,
+            },
+            contact_shadows: profile.contact_shadows,
+            volumetric_steps: profile.volumetric_steps,
+            depth_of_field: profile.depth_of_field,
+            motion_blur: profile.motion_blur,
+            tonemap: profile.tonemap,
+            underwater,
+        }
+    }
+
+    /// 从时钟直接装配（省得调用方再取 `clock.t`）。
+    pub fn from_clock(clock: &GameClock, quality: QualityLevel, cam_y: f32, surface_y: Option<f32>) -> Self {
+        Self::assemble(clock.t, quality, cam_y, surface_y)
+    }
+
+    /// 按后端能力降级。返回的计划仍是"同一帧"，只是关掉这个后端做不到的项。
+    ///
+    /// 降级不改变几何/光照的物理量（lux、雾、调色照样给），只关掉开销项——
+    /// 这样低端机也能先跑起来，画面退化是"少后期"，不是"变黑变绿"。
+    pub fn degraded(mut self, caps: &BackendCaps) -> Self {
+        if !caps.bloom {
+            self.bloom = None;
+        }
+        if !caps.ssao {
+            self.ssao = None;
+        }
+        if !caps.volumetric {
+            self.volumetric_steps = None;
+        }
+        if !caps.contact_shadows {
+            self.contact_shadows = false;
+        }
+        if !caps.depth_of_field {
+            self.depth_of_field = false;
+        }
+        if !caps.motion_blur {
+            self.motion_blur = false;
+        }
+        self.aa = match (caps.taa, caps.smaa, self.aa) {
+            (_, _, AntiAlias::Fxaa) => AntiAlias::Fxaa,
+            (true, _, a) => a,
+            (false, true, AntiAlias::Taa) => AntiAlias::Smaa(SmaaPreset::High),
+            (false, true, AntiAlias::Smaa(p)) => AntiAlias::Smaa(p),
+            (false, false, AntiAlias::Taa) => AntiAlias::Fxaa,
+            (false, false, AntiAlias::Smaa(_)) => AntiAlias::Fxaa,
+        };
+        self
+    }
+
+    /// 太阳方向（单位向量，与方向光同源）
+    pub fn sun_dir(&self) -> Vec3 {
+        self.sky.sun_dir
+    }
+
+    /// 雾色（不论线性/指数，取同一个颜色字段）
+    pub fn fog_color(&self) -> [f32; 3] {
+        match self.fog {
+            FogSpec::Linear { color, .. } | FogSpec::Exponential { color, .. } => color,
+        }
+    }
+}
+
+/// 后端能力表。自研引擎先照实填，`RenderPlan::degraded` 会把计划压到它能做的范围。
+///
+/// 默认 `FULL` 对应"非光追、但接近现实"的目标管线：
+/// PBR + IBL/探针 GI + 级联阴影 + SSAO + SSR（水面/湿地）+ TAA + Bloom +
+/// 体积雾 + 接触阴影 + AgX 级 tonemap。光追不在表里——它是另一个量级的钱。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackendCaps {
+    pub taa: bool,
+    pub smaa: bool,
+    pub bloom: bool,
+    pub ssao: bool,
+    /// 屏幕空间反射（水面、湿地、车漆补光）
+    pub ssr: bool,
+    pub volumetric: bool,
+    pub contact_shadows: bool,
+    pub depth_of_field: bool,
+    pub motion_blur: bool,
+}
+
+impl BackendCaps {
+    /// 目标管线（非光追）
+    pub const FULL: Self = Self {
+        taa: true,
+        smaa: true,
+        bloom: true,
+        ssao: true,
+        ssr: true,
+        volumetric: true,
+        contact_shadows: true,
+        depth_of_field: true,
+        motion_blur: true,
+    };
+
+    /// 第一版自研后端：能跑、能看，暂时只做直接光 + 距离雾
+    pub const MINIMAL: Self = Self {
+        taa: false,
+        smaa: true,
+        bloom: true,
+        ssao: false,
+        ssr: false,
+        volumetric: false,
+        contact_shadows: false,
+        depth_of_field: false,
+        motion_blur: false,
+    };
+}
+
+impl Default for BackendCaps {
+    fn default() -> Self {
+        Self::FULL
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lum3(c: [f32; 3]) -> f32 {
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    /// 正午水上：线性雾、颜色来自天穹地平色派生、太阳 2 万 lux
+    #[test]
+    fn noon_plan_is_air_and_bright() {
+        let p = RenderPlan::assemble(0.5, QualityLevel::High, 8.0, None);
+        assert!(!p.underwater);
+        let FogSpec::Linear { start, end, color } = p.fog else {
+            panic!("水上应为线性雾");
+        };
+        assert!(end > 100.0 && start < end);
+        let expect = air_fog_color(&sky_params_at(0.5));
+        assert_eq!(color, expect, "雾色没跟天穹走");
+        assert!((p.sun_lux - 20_000.0).abs() < 1e-3, "正午照度应为 20000 lux");
+    }
+
+    /// 水下：指数雾密度 0.16 + 压暗调色，几何/光量不变
+    #[test]
+    fn underwater_plan_is_dense_and_dark() {
+        let air = RenderPlan::assemble(0.5, QualityLevel::High, 8.0, Some(2.0));
+        let water = RenderPlan::assemble(0.5, QualityLevel::High, 1.0, Some(2.0));
+        assert!(!air.underwater && water.underwater);
+        let FogSpec::Exponential { density, .. } = water.fog else {
+            panic!("水下应为指数雾");
+        };
+        assert!((density - 0.16).abs() < 1e-6);
+        assert!(water.grading.global.exposure < air.grading.global.exposure, "水下应变暗");
+        assert_eq!(water.sun_lux, air.sun_lux, "入水不改变太阳照度");
+    }
+
+    /// 画质档只影响开销项，不影响天穹/雾/照度——换档不该改变"几点钟"
+    #[test]
+    fn quality_does_not_touch_lighting_numbers() {
+        let hi = RenderPlan::assemble(0.36, QualityLevel::High, 8.0, None);
+        let lo = RenderPlan::assemble(0.36, QualityLevel::Low, 8.0, None);
+        assert_eq!(hi.sky, lo.sky);
+        assert_eq!(hi.sun_lux, lo.sun_lux);
+        assert_eq!(hi.fog, lo.fog);
+        assert_eq!(hi.grading, lo.grading);
+        assert_eq!(hi.msaa_samples, 1);
+        assert_eq!(lo.msaa_samples, 1);
+        assert!(lo.bloom.is_none() && lo.volumetric_steps.is_none());
+        assert_eq!(hi.volumetric_steps, Some(32));
+    }
+
+    /// 单一来源：计划里的照度必须等于天穹关键帧，不允许再被画质档覆写
+    #[test]
+    fn sun_lux_has_exactly_one_source() {
+        for i in 0..40 {
+            let t = i as f32 / 40.0;
+            let p = RenderPlan::assemble(t, QualityLevel::Ultra, 3.0, None);
+            assert!((p.sun_lux - p.sky.sun_intensity).abs() < 1e-4, "t={t:.3} 照度不是天穹给的");
+            assert!((p.sun_dir().length() - 1.0).abs() < 1e-4);
+        }
+    }
+
+    /// 雾色昼夜连续：不做平滑就会在关键帧处"跳一下"（远景最刺眼）
+    #[test]
+    fn fog_color_is_continuous_over_the_day() {
+        let mut prev = RenderPlan::assemble(0.0, QualityLevel::High, 8.0, None).fog_color();
+        let mut t = 0.002f32;
+        while t < 1.0 {
+            let cur = RenderPlan::assemble(t, QualityLevel::High, 8.0, None).fog_color();
+            let d = (cur[0] - prev[0]).abs() + (cur[1] - prev[1]).abs() + (cur[2] - prev[2]).abs();
+            assert!(d < 0.05, "t={t:.3} 雾色跳变 {d:.4}");
+            prev = cur;
+            t += 0.002;
+        }
+    }
+
+    /// 降级：不支持 TAA 的后端退到 SMAA；最小后端关掉全部昂贵项，但物理量不丢
+    #[test]
+    fn degrade_only_touches_cost_switches() {
+        let ultra = RenderPlan::assemble(0.5, QualityLevel::Ultra, 8.0, None);
+        let smaa_only = ultra.clone().degraded(&BackendCaps {
+            taa: false,
+            ..BackendCaps::FULL
+        });
+        assert!(matches!(smaa_only.aa, AntiAlias::Smaa(_)), "TAA 不支持时应退 SMAA");
+        let min = ultra.clone().degraded(&BackendCaps::MINIMAL);
+        assert!(matches!(min.aa, AntiAlias::Smaa(_)));
+        assert!(min.bloom.is_some(), "Bloom 是最便宜的'像现实'项，不该砍");
+        assert!(min.ssao.is_none() && min.volumetric_steps.is_none() && !min.motion_blur);
+        assert_eq!(min.sun_lux, ultra.sun_lux);
+        assert_eq!(min.fog, ultra.fog);
+        assert_eq!(min.grading, ultra.grading);
+    }
+
+    /// 午夜计划：天穹暗、雾色暗但非全黑，方向光切成月光色
+    #[test]
+    fn midnight_plan_is_dark_but_not_void() {
+        let p = RenderPlan::assemble(0.0, QualityLevel::High, 8.0, None);
+        assert!(lum3(p.fog_color()) > 0.0 && lum3(p.fog_color()) < 0.12, "午夜远景亮度失真");
+        assert!(p.sun_lux < 500.0, "午夜照度应为月光量级");
+        assert!(p.sky.stars > 0.5);
+    }
+}

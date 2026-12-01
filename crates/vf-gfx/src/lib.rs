@@ -13,13 +13,17 @@
 //!
 //! 2026-12-01 抽取。游戏仓对应代码将随引擎替换退役，数值在这里继续被测试钉住。
 
+pub mod backend;
 pub mod clock;
 pub mod materials;
+pub mod plan;
 pub mod quality;
 pub mod sky;
 pub mod water;
 
+pub use backend::{RenderBackend, material_table};
 pub use clock::{GameClock, sun_direction_at, tick_t};
+pub use plan::{BackendCaps, RenderPlan, ShadowSpec};
 pub use materials::{MatKey, MatParams, build_material, cat_base, key_for_category};
 pub use quality::{
     AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, GradingSection, QualityLevel,
