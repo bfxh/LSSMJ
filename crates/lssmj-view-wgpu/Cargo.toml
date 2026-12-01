@@ -1,0 +1,13 @@
+[package]
+name = "lssmj-view-wgpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "D-03 wgpu 30 headless ViewBackend: draws SceneFrame and reads back RGBA"
+
+[dependencies]
+lssmj-view = { path = "../lssmj-view" }
+lssmj-view-cpu = { path = "../lssmj-view-cpu" }
+wgpu = "30.0.0"
+pollster = "1.0"
+bytemuck = { version = "1", features = ["derive"] }
