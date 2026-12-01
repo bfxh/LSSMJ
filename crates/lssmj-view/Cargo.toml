@@ -1,0 +1,8 @@
+[package]
+name = "lssmj-view"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "D-03 canonical view contract: ViewSnapshot / SceneFrame / FrameOutput / InputEvent"
+
+[dependencies]
