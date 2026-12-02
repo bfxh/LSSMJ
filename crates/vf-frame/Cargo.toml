@@ -1,0 +1,8 @@
+[package]
+name = "vf-frame"
+version = "0.1.0"
+edition = "2021"
+description = "404 的物理相机/镜头栈、色彩信号链与近场光照核（零 bevy、零 GPU）"
+
+[dependencies]
+glam = "0.32"

@@ -1,0 +1,34 @@
+metric,value,unit,note
+lens_fov_x,73.739792,deg,24mm 全画幅
+lens_fov_y,53.130104,deg,24mm 全画幅
+lens_focal_px,1280.000000,px,1920 宽
+lens_half_diag_px,1153.776489,px,1920×1080 画幅半对角
+distortion_roundtrip_residual,0.000000,normalized,k1=.12 k2=-.03 k3=.004, r<=.8
+vignette_center_ev,0.000000,EV,中心
+vignette_90pct_diag_ev,-1.459106,EV,90% 半对角
+lateral_ca_edge_px,1.350000,px,r=900px, strength=1.5e-3
+rolling_shutter_top_px,-12.799999,px,1rad/s, 20ms 扫描
+rolling_shutter_bottom_px,12.799999,px,同上
+ev_scene_sunny16,14.409391,EV,L=2720 cd/m2, ISO100
+ev_camera_f16_1_100,14.643856,EV,f/16, 1/100
+exposure_bias_sunny16,-0.234465,stops,|bias|<0.3 通过
+ae_attack_63_moved,1.264242,stops,期望 1.26±0.15
+ae_release_03s_moved,0.279650,stops,期望 <0.8
+aces_18pct,0.266899,code,线性 0.18 输入
+srgb_18pct,0.461356,code,标准 sRGB
+chain_18pct,0.553458,code,ACES→sRGB 后中灰
+chain_white,0.908230,code,线性 1.0
+quantize8_max_error,0.001961,code,上界 1/510
+grain_iso400_amp,0.024000,code,ISO400
+grain_iso400_std,0.013844,code,均匀分布 √(a²/3)
+pcss_penumbra_gap1,0.500000,m,blocker=2m, r=0.5m
+pcss_penumbra_gap2,1.000000,m,blocker=2m, r=0.5m
+pcss_penumbra_gap4,2.000000,m,blocker=2m, r=0.5m
+contact_ao_gap0,0.000000,0..1,falloff=0.1m
+contact_ao_gap0.05,0.393469,0..1,falloff=0.1m
+contact_ao_gap0.1,0.632121,0..1,falloff=0.1m
+contact_ao_gap0.3,0.950213,0..1,falloff=0.1m
+gtao_flat,1.000000,0..1,平地
+gtao_pit_center,0.418762,0..1,半径 6px 的坑
+ssr_hit_step,10.000000,step,thickness=1.5 命中
+ssr_hit_ratio_thickness_0p5,0.000000,0/1,厚度不足应为 0
