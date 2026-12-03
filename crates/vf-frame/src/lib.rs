@@ -15,7 +15,10 @@ pub use camera::{
     AutoExposure, Distortion, K_CALIBRATION, LateralCa, Lens, RollingShutter, Vignette, ev_camera,
     ev_scene, exposure_bias_stops,
 };
-pub use color::{Grain, aces_filmic, chroma_subsample_420, quantize8, shoulder_filmic, srgb_encode};
+pub use color::{
+    ACES_MID_GREY_GAIN, Grain, aces_fitted, aces_fitted_scalar, aces_filmic,
+    chroma_subsample_420, quantize8, shoulder_filmic, srgb_encode,
+};
 pub use light::{
     DepthTile, HeightField, ScreenRay, SsrHit, contact_ao, march_ssr, pcss_penumbra_world, penumbra_px,
 };

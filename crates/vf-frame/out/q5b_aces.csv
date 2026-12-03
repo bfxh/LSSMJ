@@ -1,0 +1,25 @@
+metric,value,unit,note
+fit_neutral_18,0.105591,linear,Hill 拟合
+fit_neutral_18_srgb,0.358457,sRGB,
+approx_neutral_18_srgb,0.553458,sRGB,Narkowicz
+calibrated_neutral_18_srgb,0.461356,sRGB,shoulder
+fit_vs_target_stops,-0.364079,EV,负数=偏暗
+approx_vs_target_stops,0.262592,EV,
+mid_grey_gain,1.461900,x,
+mid_grey_gain_stops,0.547845,EV,
+gain_check_srgb,0.461351,sRGB,应回到 0.4614
+fit_at_0.18,0.105591,linear,
+fit_at_0.18_srgb,0.358457,sRGB,
+fit_at_0.5,0.374308,linear,
+fit_at_0.5_srgb,0.645537,sRGB,
+fit_at_1,0.619116,linear,
+fit_at_1_srgb,0.808954,sRGB,
+fit_at_2,0.803562,linear,
+fit_at_2_srgb,0.908113,sRGB,
+fit_at_4,0.909014,linear,
+fit_at_4_srgb,0.958888,sRGB,
+fit_at_8,0.963039,linear,
+fit_at_8_srgb,0.983574,sRGB,
+fit_at_16,0.989935,linear,
+fit_at_16_srgb,0.995563,sRGB,
+fit_rgb_spread,0.000001065,max-min,0 表示不偏色

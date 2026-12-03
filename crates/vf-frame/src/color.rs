@@ -52,6 +52,63 @@ pub fn shoulder_filmic(x: f32, knee: f32, white: f32) -> f32 {
 }
 
 
+/// Hill 的 ACES RRT+ODT 拟合：输入矩阵（ACEScg/线性 sRGB → AP1）
+const ACES_INPUT: [[f32; 3]; 3] = [
+    [0.59719, 0.35458, 0.04823],
+    [0.07600, 0.90834, 0.01566],
+    [0.02840, 0.13383, 0.83777],
+];
+
+/// 输出矩阵（AP1 → 线性 sRGB），与输入矩阵配套、行和为 1（中性灰不动）
+const ACES_OUTPUT: [[f32; 3]; 3] = [
+    [1.60475, -0.53108, -0.07367],
+    [-0.10208, 1.10813, -0.00605],
+    [-0.00327, -0.07276, 1.07602],
+];
+
+/// 让真实 ACES 拟合把 18% 灰落回 0.461 sRGB 所需的曝光增益（+0.548 档）。
+pub const ACES_MID_GREY_GAIN: f32 = 1.4619;
+
+fn mul3(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
+    [
+        m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+        m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+        m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    ]
+}
+
+/// RRT+ODT 的逐通道有理式（Hill 2014 拟合）。
+fn rrt_odt_fit(v: [f32; 3]) -> [f32; 3] {
+    let mut out = [0.0f32; 3];
+    for i in 0..3 {
+        let x = v[i].max(0.0);
+        let a = x * (x + 0.0245786) - 0.000090537;
+        let b = x * (0.983729 * x + 0.4329510) + 0.238081;
+        out[i] = a / b;
+    }
+    out
+}
+
+/// 真实 ACES 拟合（输入输出均为线性，输出已 clamp 到 [0,1]）。
+pub fn aces_fitted(rgb: [f32; 3]) -> [f32; 3] {
+    let ap1 = mul3(&ACES_INPUT, rgb);
+    let fit = rrt_odt_fit(ap1);
+    let out = mul3(&ACES_OUTPUT, fit);
+    [
+        out[0].clamp(0.0, 1.0),
+        out[1].clamp(0.0, 1.0),
+        out[2].clamp(0.0, 1.0),
+    ]
+}
+
+/// 中性轴上的同一拟合（两个矩阵行和为 1，所以灰能不偏色）。
+pub fn aces_fitted_scalar(x: f32) -> f32 {
+    let ap1 = mul3(&ACES_INPUT, [x, x, x]);
+    let fit = rrt_odt_fit(ap1);
+    mul3(&ACES_OUTPUT, fit)[0].clamp(0.0, 1.0)
+}
+
+
 /// 8 bit 量化（无抖动）。
 pub fn quantize8(c: f32) -> f32 {
     (c.clamp(0.0, 1.0) * 255.0).round() / 255.0
@@ -233,6 +290,49 @@ mod tests {
         for i in 1..=400 {
             let x = i as f32 / 100.0;
             let cur = shoulder_filmic(x, 0.75, 4.0);
+            assert!(cur >= prev - 1e-6, "x={x} 非单调");
+            prev = cur;
+        }
+    }
+}
+
+#[cfg(test)]
+mod aces_fit_tests {
+    use super::*;
+
+    #[test]
+    fn matrices_preserve_neutral_and_are_consistent() {
+        for row in ACES_INPUT.iter().chain(ACES_OUTPUT.iter()) {
+            let s: f32 = row.iter().sum();
+            assert!((s - 1.0).abs() < 5e-5, "行和 {s} ≠ 1");
+        }
+        let rgb = aces_fitted([0.18, 0.18, 0.18]);
+        for c in rgb {
+            assert!((c - 0.105591).abs() < 1e-4, "灰不中性：{c}");
+        }
+        assert!((rgb[0] - aces_fitted_scalar(0.18)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn real_fit_is_darker_than_standard_mid_grey() {
+        let y = aces_fitted_scalar(0.18);
+        assert!((y - 0.105591).abs() < 1e-4, "18% 灰拟合值 {y}");
+        assert!((srgb_encode(y) - 0.35846).abs() < 0.001);
+        let calibrated = aces_fitted_scalar(0.18 * ACES_MID_GREY_GAIN);
+        assert!(
+            (srgb_encode(calibrated) - 0.461356).abs() < 0.002,
+            "补偿后中灰 {}",
+            srgb_encode(calibrated)
+        );
+    }
+
+    #[test]
+    fn fit_is_monotonic_and_bounded() {
+        let mut prev = aces_fitted_scalar(0.0);
+        for i in 1..=800 {
+            let x = i as f32 / 100.0;
+            let cur = aces_fitted_scalar(x);
+            assert!((0.0..=1.0).contains(&cur), "x={x} 越界 {cur}");
             assert!(cur >= prev - 1e-6, "x={x} 非单调");
             prev = cur;
         }

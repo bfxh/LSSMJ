@@ -7,7 +7,7 @@
 | 模块 | 回答什么 | 关键 API |
 |---|---|---|
 | `camera` | 这台机器（焦距/画幅/光圈/快门/ISO）会拍出什么几何与曝光 | `Lens`、`Distortion`、`Vignette`、`LateralCa`、`RollingShutter`、`ev_scene`/`ev_camera`、`AutoExposure` |
-| `color` | 线性场景怎么变成"一段视频" | `aces_filmic`、`shoulder_filmic`、`srgb_encode`、`quantize8`、`Grain`、`chroma_subsample_420` |
+| `color` | 线性场景怎么变成"一段视频" | `aces_filmic`、`aces_fitted`、`shoulder_filmic`、`srgb_encode`、`quantize8`、`Grain`、`chroma_subsample_420` |
 | `light` | 阴影为什么该是软的 | `pcss_penumbra_world`、`DepthTile::blocker_avg`、`contact_ao`、`HeightField::gtao`、`march_ssr` |
 
 ## 实测（`out/q1-3_measure.csv`，`cargo run --example measure`）
@@ -38,23 +38,30 @@
 
 
 
-ACES 近似把 18% 灰抬到 0.553，比标准 0.461 亮 0.263 档——这不是"风格"，是错。新增 `shoulder_filmic(x, knee, white)`：`knee` 以下**严格线性**，只有高光进 shoulder。
+## 格 5：中灰校准与真实 ACES（`out/q4-q5_measure.csv`、`out/q5b_aces.csv`）
+
+ACES 近似（Narkowicz）把 18% 灰抬到 0.553，比标准 0.461 亮 **+0.263 档**；换成 Hill 的 RRT+ODT 拟合（两个 3×3 + 逐通道有理式，见 `ACES_INPUT`/`ACES_OUTPUT`），18% 灰反倒落到 0.358，比标准**暗 −0.364 档**。所以"ACES 偏亮 20%"是**近似**的锅，真实 ACES 是偏暗的（它有真正的 S 形对比）。
 
 | 曲线 | 18% 灰（sRGB） | 1.0 输入 | 4.0 输入 |
 |---|---:|---:|---:|
 | 目标（线性→sRGB） | 0.4614 | 1.000 | 1.000 |
-| ACES 近似（Narkowicz） | 0.5535（+19.96%，+0.263 EV） | 0.9082 | 0.9882 |
-| 校准 shoulder（knee .75 / white 4） | **0.4614（精确）** | 0.9008 | 0.9877 |
+| Narkowicz 近似 | 0.5535（+0.263 EV） | 0.9082 | 0.9882 |
+| Hill 真实拟合 | 0.3585（−0.364 EV） | 0.8090 | 0.9589 |
+| Hill 拟合 + 增益 1.4619（+0.548 EV） | **0.4614** | 0.8708 | 0.9746 |
+| 校准 shoulder（knee .75 / white 4） | **0.4614** | 0.9008 | 0.9877 |
 
-高光压缩量几乎一致（差 <0.01），差别全在中灰。结论：**要"像视频"，先钉中灰再谈 film look**；ACES 近似保留给"故意要电影感"的档。
+用法：`aces_fitted(rgb)` 是真实拟合；要让中灰对上，就在曝光侧乘 `ACES_MID_GREY_GAIN`（或给 `CameraPlan::exposure_stops` 加 0.548）。中性灰过完整矩阵路径的偏色量实测 `1.07e-6`，可忽略。
+
+**为什么不做 3D LUT**：这套拟合是「两个 3×3 + 逐通道有理式」，本质可分离；3D LUT 只是把同一函数重新采样，精度不升，反多 1 MB 文件与采样噪声。需要 LUT 的是 gamut mapping（ACES 2 的 JMh 压缩），那是另一条线。
 
 ## 已知局限（别当结论用）
 
-1. **ACES 仍是解析近似**（Narkowicz），不是 RRT+ODT；它偏亮 20% 的问题已由 `shoulder_filmic` 给出可对账的替代，但真正的 RRT+ODT 48-nodule 拟合 / LUT 还没做。
-2. **GTAO 是 CPU 核算版**，用于定判据与回归，不是 GPU 实现；真实版本要加双边滤波与半分辨率。
-3. **SSR 是一维厚度判定核**，验证"何时算命中、何时该拒"，不含法线/粗糙度门限与二分修正。
-4. **PCSS 只算了半影宽度与遮挡均值**，没有做方差过滤（blocker 深度方差决定过滤核大小），那一步要等有真实深度缓冲再补。
-5. **卷帘只有行时间差**，没有做真实的多时刻采样；高速横摇时的"果冻"要靠多帧子采样或后处理位移。
+1. **Hill 拟合不是 ACES 官方 RRT+ODT**：官方是 CTL 里的复杂模块（含 highlight roll-off、gamut compress），Hill 只把中性轴与整体对比拟合到一条有理式。18% 灰、白点、S 形对比都对上了，但**没做 gamut mapping**，高饱和色会偏。
+2. **中灰校准是曝光侧的**：`ACES_MID_GREY_GAIN` 等于把曝光抬高 0.548 档，会连噪声基底一起抬；真机靠 EI 与 ODT 白点定义解决，不是乘常数。
+3. **GTAO 是 CPU 核算版**，用于定判据与回归，不是 GPU 实现；真实版本要加双边滤波与半分辨率。
+4. **SSR 是一维厚度判定核**，验证"何时算命中、何时该拒"，不含法线/粗糙度门限与二分修正。
+5. **PCSS 只算了半影宽度与遮挡均值**，没有做方差过滤（blocker 深度方差决定过滤核大小），那一步要等有真实深度缓冲再补。
+6. **卷帘只有行时间差**，没有做真实的多时刻采样；高速横摇时的"果冻"要靠多帧子采样或后处理位移。
 
 ## 跑
 
@@ -63,6 +70,7 @@ cd crates\vf-frame
 $env:CARGO_TARGET_DIR = 'D:\KF\.target-vf-frame'
 cargo test
 cargo run --example measure   # 输出 csv 到 stdout
+cargo run --example measure_aces  # 真实 ACES 拟合，写 out\q5b_aces.csv
 ```
 
 格 4/5 的测量件在 `crates/vf-gfx`：
