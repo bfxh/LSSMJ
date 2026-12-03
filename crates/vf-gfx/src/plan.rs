@@ -114,6 +114,8 @@ pub struct RenderPlan {
     pub msaa_samples: u8,
     /// SSAO 档；`None` = 关
     pub ssao: Option<SsaoLevel>,
+    /// 屏幕空间反射（湿地面）。与 `BackendCaps::ssr` 联动：能力不支持时降级关掉。
+    pub ssr: bool,
     /// 级联阴影
     pub shadow: ShadowSpec,
     /// 接触阴影
@@ -166,6 +168,7 @@ impl RenderPlan {
             aa: profile.aa,
             msaa_samples: profile.msaa_samples,
             ssao: profile.ssao,
+            ssr: profile.ssr,
             shadow: ShadowSpec {
                 map_size: profile.shadow_map_size,
                 cascades: profile.shadow_cascades,
@@ -196,6 +199,9 @@ impl RenderPlan {
         }
         if !caps.ssao {
             self.ssao = None;
+        }
+        if !caps.ssr {
+            self.ssr = false;
         }
         if !caps.volumetric {
             self.volumetric_steps = None;
@@ -342,6 +348,8 @@ mod tests {
         assert_eq!(hi.msaa_samples, 1);
         assert_eq!(lo.msaa_samples, 1);
         assert!(lo.bloom.is_none() && lo.volumetric_steps.is_none());
+        assert!(!lo.ssr, "低档不该开 SSR");
+        assert!(hi.ssr, "高档应开 SSR");
         assert_eq!(hi.volumetric_steps, Some(32));
     }
 
@@ -383,6 +391,7 @@ mod tests {
         assert!(matches!(min.aa, AntiAlias::Smaa(_)));
         assert!(min.bloom.is_some(), "Bloom 是最便宜的'像现实'项，不该砍");
         assert!(min.ssao.is_none() && min.volumetric_steps.is_none() && !min.motion_blur);
+        assert!(!min.ssr, "MINIMAL 后端不支持 SSR，降级必须关掉");
         assert_eq!(min.sun_lux, ultra.sun_lux);
         assert_eq!(min.fog, ultra.fog);
         assert_eq!(min.grading, ultra.grading);

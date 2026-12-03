@@ -8,3 +8,4 @@ description = "404 的第一版 CPU 光栅器：只做一帧、只出图，用�
 [dependencies]
 glam = "0.32"
 vf-frame = { path = "../vf-frame" }
+vf-gfx = { path = "../vf-gfx" }

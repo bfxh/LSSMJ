@@ -104,6 +104,8 @@ pub struct QualityProfile {
     pub bloom: Option<BloomParams>,
     /// None = 关闭 SSAO
     pub ssao: Option<SsaoLevel>,
+    /// 屏幕空间反射（湿地面、水面）。低/中档不做，高/极致做。
+    pub ssr: bool,
     /// 接触阴影（物体与地面接缝处的小尺度暗部）
     pub contact_shadows: bool,
     /// 阴影贴图边长（每级级联）
@@ -131,6 +133,7 @@ impl QualityProfile {
                 msaa_samples: 1,
                 bloom: None,
                 ssao: None,
+                ssr: false,
                 contact_shadows: false,
                 shadow_map_size: 1024,
                 shadow_cascades: 2,
@@ -150,6 +153,7 @@ impl QualityProfile {
                     ..BloomParams::NATURAL
                 }),
                 ssao: Some(SsaoLevel::Low),
+                ssr: true,
                 contact_shadows: false,
                 shadow_map_size: 2048,
                 shadow_cascades: 3,
@@ -171,6 +175,7 @@ impl QualityProfile {
                     ..BloomParams::NATURAL
                 }),
                 ssao: Some(SsaoLevel::High),
+                ssr: true,
                 contact_shadows: true,
                 shadow_map_size: 2048,
                 shadow_cascades: 4,
@@ -193,6 +198,7 @@ impl QualityProfile {
                     ..BloomParams::NATURAL
                 }),
                 ssao: Some(SsaoLevel::Ultra),
+                ssr: true,
                 contact_shadows: true,
                 shadow_map_size: 4096,
                 shadow_cascades: 4,

@@ -11,9 +11,21 @@ pub mod raster;
 pub mod scene;
 
 use vf_frame::Lens;
+use vf_gfx::{AntiAlias, RenderPlan};
 
 use raster::Targets;
 use scene::Scene;
+
+/// 计划里的抗锯齿方式 → 本渲染器的超采样倍数。
+///
+/// 这套 CPU 光栅器只有 2×2 盒式超采样，没有 FXAA/SMAA/TAA 的后期实现：
+/// `Fxaa` 档就老老实实 1×（锯齿回来），`Smaa`/`Taa` 档用 2× 顶替。
+pub fn ssaa_for_plan(plan: &RenderPlan) -> u32 {
+    match plan.aa {
+        AntiAlias::Fxaa => 1,
+        AntiAlias::Smaa(_) | AntiAlias::Taa => 2,
+    }
+}
 
 /// 渲染一帧 HDR 缓冲（线性、未 tonemap）。
 pub fn render_hdr(
@@ -104,5 +116,17 @@ mod tests {
         let scene = Scene::night_street();
         let png = render_png(64, 36, Lens::BODYCAM, &scene, &post::Develop::default());
         assert_eq!(png::peek_size(&png), Some((64, 36)));
+    }
+
+    /// 格 9 判据：超采样倍数由计划决定，低档 1×、高/极致 2×。
+    #[test]
+    fn plan_decides_supersampling() {
+        use vf_gfx::QualityLevel;
+        let low = RenderPlan::assemble(0.0, QualityLevel::Low, 1.42, None);
+        let high = RenderPlan::assemble(0.0, QualityLevel::High, 1.42, None);
+        let ultra = RenderPlan::assemble(0.0, QualityLevel::Ultra, 1.42, None);
+        assert_eq!(ssaa_for_plan(&low), 1, "低档是 FXAA（本渲染器未实现）→ 1×");
+        assert_eq!(ssaa_for_plan(&high), 2);
+        assert_eq!(ssaa_for_plan(&ultra), 2);
     }
 }

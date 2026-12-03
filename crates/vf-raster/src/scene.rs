@@ -60,6 +60,16 @@ pub struct Scene {
     pub camera: Camera,
 }
 
+/// 夜街调试场景的**单位桥**：这套场景的灯是按"灯头 95"写的，不是 20000 cd，
+/// 辐亮度不按 cd/m² 记账。物理曝光公式和它之间需要一个换算系数。
+///
+/// 标定方式：冻结 2026-12-03 的成片亮度（旧 `Develop::default` 的 exposure = 2.6，
+/// ISO800），令 `2^-11.6/1.2 × 8 × gain = 2.6`，得 1210.63。
+///
+/// **它不是曝光旋钮**：改它等于改场景单位。等场景按 cd/m² 重写后，这个常数必须
+/// 回到 1；`exposure_comes_from_the_plan` 那条测试会抓住"是否把它当第二个曝光源"。
+pub const NIGHT_STREET_GAIN: f32 = 1210.63;
+
 fn mat(kind: Kind, pos: Vec3, normal: Vec3, albedo: Vec3, roughness: f32, spec: f32) -> Vertex {
     let mut v = Vertex::new(pos, normal, albedo);
     v.roughness = roughness;
