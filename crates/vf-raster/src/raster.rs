@@ -79,6 +79,7 @@ impl Camera {
 
 pub struct Targets {
     pub color: Vec<Vec3>,
+    pub normal: Vec<Vec3>,
     pub depth: Vec<f32>,
     pub width: u32,
     pub height: u32,
@@ -88,6 +89,7 @@ impl Targets {
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             color: vec![Vec3::ZERO; (width * height) as usize],
+            normal: vec![Vec3::ZERO; (width * height) as usize],
             depth: vec![f32::INFINITY; (width * height) as usize],
             width,
             height,
@@ -96,6 +98,7 @@ impl Targets {
 
     pub fn clear(&mut self, color: Vec3) {
         self.color.fill(color);
+        self.normal.fill(Vec3::ZERO);
         self.depth.fill(f32::INFINITY);
     }
 }
@@ -169,6 +172,7 @@ where
                 // 用最近顶点的材质（本案全是同材质三角形，插值无意义）
                 let vtx = tri.v[0];
                 let view = (cam.pos - world).normalize_or_zero();
+                targets.normal[idx] = normal;
                 targets.color[idx] = shade(&vtx, world, normal, view);
             }
         }

@@ -2,10 +2,12 @@ metric,value,unit,note
 width,960,px,
 height,540,px,
 triangles,428,count,
-hdr_ms,56.854,ms,光栅+着色
-develop_ms,198.574,ms,显影
-png_ms,11.177,ms,store-block 编码
-total_ms,266.604,ms,
-fps_equiv,3.751,fps,1/total
+ssaa,2,x,2×2 超采样
+samples_per_pixel,4,count,2×2 盒式平均
+hdr_ms,621.036,ms,光栅+着色
+develop_ms,202.203,ms,显影
+png_ms,11.561,ms,store-block 编码
+total_ms,834.799,ms,
+fps_equiv,1.198,fps,1/total
 budget_ms,16.667,ms,1080p60 口径（本图 960×540）
 png_bytes,1555923,bytes,

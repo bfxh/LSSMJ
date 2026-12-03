@@ -44,7 +44,7 @@ pub fn render_png(
 ) -> Vec<u8> {
     let mut targets = Targets::new(width, height);
     render_hdr(width, height, lens, scene, &mut targets);
-    let rgb = post::develop(&targets.color, width, height, develop);
+    let rgb = post::develop(&targets.color, &targets.normal, &targets.depth, width, height, develop);
     png::encode_rgb(width, height, &rgb)
 }
 
@@ -53,6 +53,36 @@ pub fn render_targets(width: u32, height: u32, lens: Lens, scene: &Scene) -> Tar
     let mut targets = Targets::new(width, height);
     render_hdr(width, height, lens, scene, &mut targets);
     targets
+}
+
+/// 盒式降采样（用于 2× 超采样抗锯齿）。深度取最近，法线取平均后归一化。
+pub fn downsample(src: &Targets, factor: u32) -> Targets {
+    let w = (src.width / factor).max(1);
+    let h = (src.height / factor).max(1);
+    let mut out = Targets::new(w, h);
+    let n = (factor * factor) as f32;
+    for y in 0..h {
+        for x in 0..w {
+            let mut color = glam::Vec3::ZERO;
+            let mut normal = glam::Vec3::ZERO;
+            let mut depth = f32::INFINITY;
+            for dy in 0..factor {
+                for dx in 0..factor {
+                    let sx = x * factor + dx;
+                    let sy = y * factor + dy;
+                    let si = (sy * src.width + sx) as usize;
+                    color += src.color[si];
+                    normal += src.normal[si];
+                    depth = depth.min(src.depth[si]);
+                }
+            }
+            let idx = (y * w + x) as usize;
+            out.color[idx] = color / n;
+            out.normal[idx] = normal.normalize_or_zero();
+            out.depth[idx] = depth;
+        }
+    }
+    out
 }
 
 #[cfg(test)]

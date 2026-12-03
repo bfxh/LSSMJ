@@ -9,8 +9,49 @@ pub struct PointLight {
     pub color: Vec3, // 已含强度
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Occluder {
+    pub center: Vec3,
+    pub half: Vec3,
+}
+
+impl Occluder {
+    fn contains(&self, p: Vec3) -> bool {
+        (p - self.center).abs().cmple(self.half + Vec3::splat(0.02)).all()
+    }
+
+    /// 线段 p→q 是否穿过盒子（slab 法，t ∈ (eps, 1-eps)）。
+    fn hit_segment(&self, p: Vec3, q: Vec3) -> bool {
+        let d = q - p;
+        let mut tmin = 0.001f32;
+        let mut tmax = 0.999f32;
+        for axis in 0..3 {
+            let o = p[axis] - self.center[axis];
+            let dd = d[axis];
+            if dd.abs() < 1e-9 {
+                if o.abs() > self.half[axis] {
+                    return false;
+                }
+                continue;
+            }
+            let mut t1 = (-self.half[axis] - o) / dd;
+            let mut t2 = (self.half[axis] - o) / dd;
+            if t1 > t2 {
+                std::mem::swap(&mut t1, &mut t2);
+            }
+            tmin = tmin.max(t1);
+            tmax = tmax.min(t2);
+            if tmin > tmax {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 pub struct Scene {
     pub tris: Vec<Triangle>,
+    pub occluders: Vec<Occluder>,
     pub lights: Vec<PointLight>,
     pub ambient: Vec3,
     pub fog_color: Vec3,
@@ -32,7 +73,8 @@ fn quad(out: &mut Vec<Triangle>, a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3, m:
     out.push(Triangle::new(mk(a), mk(c), mk(d)));
 }
 
-fn add_box(out: &mut Vec<Triangle>, center: Vec3, half: Vec3, m: Vertex) {
+fn add_box(out: &mut Vec<Triangle>, occs: &mut Vec<Occluder>, center: Vec3, half: Vec3, m: Vertex) {
+    occs.push(Occluder { center, half });
     let (c, h) = (center, half);
     let p = |x: f32, y: f32, z: f32| c + Vec3::new(x * h.x, y * h.y, z * h.z);
     // -Z / +Z
@@ -49,6 +91,7 @@ fn add_box(out: &mut Vec<Triangle>, center: Vec3, half: Vec3, m: Vertex) {
 impl Scene {
     pub fn night_street() -> Self {
         let mut tris = Vec::new();
+        let mut occs = Vec::new();
 
         let asphalt = mat(Vec3::ZERO, Vec3::Y, Vec3::new(0.055, 0.055, 0.062), 0.33, 0.35);
         let puddle = mat(Vec3::ZERO, Vec3::Y, Vec3::new(0.030, 0.034, 0.042), 0.06, 1.0);
@@ -82,9 +125,9 @@ impl Scene {
         }
 
         // 两侧楼体（只做剪影，远处用雾吃掉）
-        add_box(&mut tris, Vec3::new(-9.0, 5.0, 12.0), Vec3::new(3.0, 5.0, 18.0), wall);
-        add_box(&mut tris, Vec3::new(9.5, 6.5, 16.0), Vec3::new(3.5, 6.5, 22.0), wall);
-        add_box(&mut tris, Vec3::new(-12.0, 8.0, 45.0), Vec3::new(6.0, 8.0, 30.0), wall);
+        add_box(&mut tris, &mut occs, Vec3::new(-9.0, 5.0, 12.0), Vec3::new(3.0, 5.0, 18.0), wall);
+        add_box(&mut tris, &mut occs, Vec3::new(9.5, 6.5, 16.0), Vec3::new(3.5, 6.5, 22.0), wall);
+        add_box(&mut tris, &mut occs, Vec3::new(-12.0, 8.0, 45.0), Vec3::new(6.0, 8.0, 30.0), wall);
 
         // 楼上的窗（自发光小块，给黑面一点尺度感）
         let mut win = mat(Vec3::ZERO, Vec3::X, Vec3::ZERO, 1.0, 0.0);
@@ -97,38 +140,39 @@ impl Scene {
                 for z in zs {
                     let mut m = win;
                     m.normal = Vec3::new(-side, 0.0, 0.0);
-                    add_box(&mut tris, Vec3::new(x, y, z), Vec3::new(0.02, 0.30, 0.45), m);
+                    add_box(&mut tris, &mut occs, Vec3::new(x, y, z), Vec3::new(0.02, 0.30, 0.45), m);
                 }
             }
         }
 
 
         // 路灯：杆 + 灯头（灯头自发光）
-        add_box(&mut tris, Vec3::new(5.4, 2.6, 12.0), Vec3::new(0.06, 2.6, 0.06), pole);
+        add_box(&mut tris, &mut occs, Vec3::new(5.4, 2.6, 12.0), Vec3::new(0.06, 2.6, 0.06), pole);
         let mut lamp = mat(Vec3::ZERO, Vec3::Y, Vec3::new(0.0, 0.0, 0.0), 1.0, 0.0);
         lamp.emissive = Vec3::new(1.0, 0.72, 0.42);
-        add_box(&mut tris, Vec3::new(5.4, 5.3, 12.0), Vec3::new(0.32, 0.09, 0.22), lamp);
+        add_box(&mut tris, &mut occs, Vec3::new(5.4, 5.3, 12.0), Vec3::new(0.32, 0.09, 0.22), lamp);
 
         // 灯的辉光（无 bloom pass，用一个自发光面片顶替）
         let mut glow = mat(Vec3::ZERO, Vec3::NEG_Z, Vec3::ZERO, 1.0, 0.0);
         glow.emissive = Vec3::new(1.0, 0.72, 0.40) * 0.9;
-        add_box(&mut tris, Vec3::new(5.4, 5.30, 11.70), Vec3::new(0.30, 0.16, 0.02), glow);
+        add_box(&mut tris, &mut occs, Vec3::new(5.4, 5.30, 11.70), Vec3::new(0.30, 0.16, 0.02), glow);
 
         // 前方车辆（车身 + 车顶 + 尾灯）
-        add_box(&mut tris, Vec3::new(0.4, 0.55, 17.0), Vec3::new(0.95, 0.42, 2.1), body);
-        add_box(&mut tris, Vec3::new(0.4, 1.12, 17.4), Vec3::new(0.82, 0.30, 1.2), body);
+        add_box(&mut tris, &mut occs, Vec3::new(0.4, 0.55, 17.0), Vec3::new(0.95, 0.42, 2.1), body);
+        add_box(&mut tris, &mut occs, Vec3::new(0.4, 1.12, 17.4), Vec3::new(0.82, 0.30, 1.2), body);
         let mut tail = mat(Vec3::ZERO, Vec3::NEG_Z, Vec3::ZERO, 1.0, 0.0);
         tail.emissive = Vec3::new(1.0, 0.05, 0.02);
-        add_box(&mut tris, Vec3::new(-0.35, 0.62, 14.86), Vec3::new(0.16, 0.09, 0.02), tail);
-        add_box(&mut tris, Vec3::new(1.15, 0.62, 14.86), Vec3::new(0.16, 0.09, 0.02), tail);
+        add_box(&mut tris, &mut occs, Vec3::new(-0.35, 0.62, 14.86), Vec3::new(0.16, 0.09, 0.02), tail);
+        add_box(&mut tris, &mut occs, Vec3::new(1.15, 0.62, 14.86), Vec3::new(0.16, 0.09, 0.02), tail);
 
         // 远处霓虹条（给湿地面一点可反射的东西）
         let mut neon = mat(Vec3::ZERO, Vec3::Z, Vec3::ZERO, 1.0, 0.0);
         neon.emissive = Vec3::new(0.15, 0.5, 1.0);
-        add_box(&mut tris, Vec3::new(8.9, 3.2, 6.0), Vec3::new(0.04, 1.4, 0.9), neon);
+        add_box(&mut tris, &mut occs, Vec3::new(8.9, 3.2, 6.0), Vec3::new(0.04, 1.4, 0.9), neon);
 
         Self {
             tris,
+            occluders: occs,
             lights: vec![
                 PointLight {
                     pos: Vec3::new(5.4, 5.22, 12.0),
@@ -159,23 +203,46 @@ impl Scene {
         horizon.lerp(zenith, y.powf(0.55)) + glow
     }
 
+    /// 4 采样软阴影：灯是一个有面积的盒子，不是数学点。
+    fn visibility(&self, p: Vec3, light_pos: Vec3) -> f32 {
+        const OFFS: [(f32, f32); 4] = [(0.22, 0.0), (-0.22, 0.0), (0.0, 0.14), (0.0, -0.14)];
+        let mut lit = 0.0f32;
+        for (dx, dz) in OFFS {
+            let target = Vec3::new(light_pos.x + dx, light_pos.y, light_pos.z + dz);
+            let blocked = self
+                .occluders
+                .iter()
+                .any(|o| !o.contains(p) && !o.contains(target) && o.hit_segment(p, target));
+            if !blocked {
+                lit += 0.25;
+            }
+        }
+        lit
+    }
+
     pub fn shade(&self, v: &Vertex, p: Vec3, n: Vec3, view: Vec3) -> Vec3 {
         let albedo = v.albedo;
         let ambient = self.ambient * (0.55 + 0.45 * n.y.max(0.0));
         let mut color = albedo * ambient + v.emissive;
+        let lamp_vis = self
+            .lights
+            .first()
+            .map(|l| self.visibility(p, l.pos))
+            .unwrap_or(1.0);
 
-        for light in &self.lights {
+        for (i, light) in self.lights.iter().enumerate() {
+            let vis = if i == 0 { lamp_vis } else { 1.0 };
             let l = light.pos - p;
             let d2 = l.length_squared();
             let atten = 1.0 / (1.0 + d2);
             let ldir = l.normalize_or_zero();
             let ndl = n.dot(ldir).max(0.0);
-            color += albedo * light.color * (ndl * atten);
+            color += albedo * light.color * (ndl * atten * vis);
 
             let shin = (2.0 / (v.roughness * v.roughness + 1e-4)).clamp(4.0, 600.0);
             let h = (ldir + view).normalize_or_zero();
             let ndh = n.dot(h).max(0.0);
-            color += light.color * (v.spec * ndh.powf(shin) * atten);
+            color += light.color * (v.spec * ndh.powf(shin) * atten * vis);
         }
 
         // 湿地面反射天空（只对朝上的面）
@@ -192,12 +259,43 @@ impl Scene {
                 let dx = r.x - to_m.x;
                 let dz = r.z - to_m.z;
                 let streak = (-(dx * dx) / 0.004 - (dz * dz) / 0.30).exp();
-                color += l.color * (streak * 0.045 * v.spec);
+                color += l.color * (streak * 0.045 * v.spec * lamp_vis);
             }
         }
 
         let dist = (p - self.camera.pos).length();
         let t = (-self.fog_density * dist).exp();
         self.fog_color * (1.0 - t) + color * t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn car_casts_a_shadow_and_open_road_is_lit() {
+        let s = Scene::night_street();
+        let lamp = s.lights[0].pos;
+        let under_car = s.visibility(Vec3::new(0.4, 0.01, 15.2), lamp);
+        assert!(under_car < 0.3, "车下应被遮挡，实测 {under_car}");
+        let open = s.visibility(Vec3::new(-3.0, 0.01, 6.0), lamp);
+        assert!(open > 0.9, "开阔地应全亮，实测 {open}");
+    }
+
+    #[test]
+    fn shadowed_ground_is_measurably_darker() {
+        let s = Scene::night_street();
+        let mut v = Vertex::new(Vec3::ZERO, Vec3::Y, Vec3::new(0.055, 0.055, 0.062));
+        v.spec = 0.35;
+        let p_lit = Vec3::new(-3.0, 0.001, 6.0);
+        let p_shadow = Vec3::new(0.4, 0.001, 15.2);
+        let lit = s.shade(&v, p_lit, Vec3::Y, (s.camera.pos - p_lit).normalize());
+        let shadow = s.shade(&v, p_shadow, Vec3::Y, (s.camera.pos - p_shadow).normalize());
+        let lum = |c: Vec3| 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z;
+        assert!(
+            lum(shadow) < lum(lit) * 0.8,
+            "阴影里应更暗：lit={lit:?} shadow={shadow:?}"
+        );
     }
 }
