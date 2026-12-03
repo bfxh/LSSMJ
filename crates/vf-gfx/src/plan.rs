@@ -9,7 +9,7 @@
 
 use glam::Vec3;
 
-use vf_frame::{Distortion, Grain, LateralCa, Lens, RollingShutter, Vignette};
+use vf_frame::{Distortion, GamutCompress, Grain, LateralCa, Lens, RollingShutter, Vignette};
 
 use crate::clock::GameClock;
 use crate::quality::{
@@ -52,6 +52,8 @@ pub struct CameraPlan {
     pub grain: Option<Grain>,
     pub chroma_420: bool,
     pub quantize_bits: Option<u8>,
+    /// ACES 参考色域压缩：`None` = 关。默认开（越界像素不做裸 clamp）
+    pub gamut_compress: Option<GamutCompress>,
 }
 
 impl CameraPlan {
@@ -75,6 +77,7 @@ impl CameraPlan {
             grain: Some(Grain::for_iso(iso, 0x0404)),
             chroma_420: true,
             quantize_bits: Some(8),
+            gamut_compress: Some(GamutCompress::ACES_REFERENCE),
         }
     }
 
@@ -417,6 +420,17 @@ mod tests {
         assert_eq!(p.camera.exposure_stops, base.camera.exposure_stops);
         assert_eq!(p.exposure_ev100, base.exposure_ev100);
         assert_eq!(p.camera.quantize_bits, Some(8), "8bit 是记录仪，不是镜头");
+    }
+
+    #[test]
+    fn gamut_compression_is_on_by_default_and_survives_lens_degrade() {
+        let p = RenderPlan::assemble(0.5, QualityLevel::High, 1.7, None);
+        assert_eq!(p.camera.gamut_compress, Some(GamutCompress::ACES_REFERENCE));
+        let q = p.degraded(&BackendCaps {
+            lens_model: false,
+            ..BackendCaps::FULL
+        });
+        assert_eq!(q.camera.gamut_compress, Some(GamutCompress::ACES_REFERENCE));
     }
 
     #[test]

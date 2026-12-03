@@ -1,0 +1,16 @@
+metric,value,unit,note
+samples,4096,pixels,合成 HDR 高饱和
+out_of_gamut_before,1679,pixels,min<0
+out_of_gamut_after,1088,pixels,min<0
+min_before,-3.112522,linear,
+min_after,-0.327245,linear,
+max_before,3.999493,linear,
+max_after,3.999493,linear,
+channels_outside_0_1_before,9262,channels,裸 clamp 会动到的通道数
+channels_at_bound_after_clamp,9262,channels,clamp 后贴边通道
+hue_samples,3517,pixels,可算色相的样本
+max_hue_drift_rgc,21.9936,deg,
+mean_hue_drift_rgc,3.0135,deg,
+max_hue_drift_clamp,59.5385,deg,裸 clamp
+mean_hue_drift_clamp,17.8314,deg,裸 clamp
+l_to_1_error,0.00000000,dc,官方 limit 映射到 1.0

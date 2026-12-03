@@ -9,7 +9,10 @@
 
 pub mod camera;
 pub mod color;
+pub mod gamut;
 pub mod light;
+
+pub use gamut::GamutCompress;
 
 pub use camera::{
     AutoExposure, Distortion, K_CALIBRATION, LateralCa, Lens, RollingShutter, Vignette, ev_camera,
