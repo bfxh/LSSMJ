@@ -1,0 +1,13 @@
+metric,value,unit,note
+asphalt_roughness_min,0.0801,0-1,
+asphalt_roughness_max,0.6509,0-1,
+asphalt_roughness_mean,0.2517,0-1,
+asphalt_albedo_min,0.0348,linear,r 通道
+asphalt_albedo_max,0.0679,linear,r 通道
+puddle_roughness_max,0.0600,0-1,
+ggx_peak_r0.02,6.0000,sr^-1,正对入射/观察
+ggx_45deg_r0.02,0.0000,sr^-1,
+ggx_peak_r0.2,1.9894,sr^-1,正对入射/观察
+ggx_45deg_r0.2,0.0004,sr^-1,
+ggx_peak_r0.6,0.0246,sr^-1,正对入射/观察
+ggx_45deg_r0.6,0.0103,sr^-1,

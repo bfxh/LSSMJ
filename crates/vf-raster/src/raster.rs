@@ -6,6 +6,8 @@
 use glam::{Vec2, Vec3};
 use vf_frame::Lens;
 
+use crate::material::Kind;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Vertex {
     pub pos: Vec3,
@@ -16,6 +18,7 @@ pub struct Vertex {
     pub roughness: f32,
     /// 高光强度（0 表示非金属湿面外的基本为 0）
     pub spec: f32,
+    pub kind: Kind,
 }
 
 impl Vertex {
@@ -27,6 +30,7 @@ impl Vertex {
             emissive: Vec3::ZERO,
             roughness: 0.9,
             spec: 0.05,
+            kind: Kind::Asphalt,
         }
     }
 }

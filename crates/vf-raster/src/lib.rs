@@ -4,6 +4,7 @@
 //! 相机投影（`vf_frame::Lens`）→ 三角光栅 + z-buffer → 夜雨场景 → 显影
 //! （畸变/暗角/色差/曝光/色域压缩/ACES/sRGB/雨痕/颗粒/8bit）。
 
+pub mod material;
 pub mod png;
 pub mod post;
 pub mod raster;
