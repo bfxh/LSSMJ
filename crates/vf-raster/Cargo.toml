@@ -1,0 +1,10 @@
+[package]
+name = "vf-raster"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "404 的第一版 CPU 光栅器：只做一帧、只出图，用来给颜色链和相机链做视觉对账"
+
+[dependencies]
+glam = "0.32"
+vf-frame = { path = "../vf-frame" }
