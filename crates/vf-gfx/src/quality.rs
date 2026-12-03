@@ -214,13 +214,6 @@ impl QualityProfile {
     }
 }
 
-/// 相机曝光（EV100）。场景走物理光照单位（太阳 2 万 lux、天空 ~2000 cd/m²），
-/// 必须靠它压回 tonemapper 的工作区间。换算：exposure = 2^(-ev100) / 1.2。
-/// 11.6 是算出来的：地形反照率 0.45、太阳 20000 lux、NdotL 0.85 → 直射约
-/// 2400 cd/m²，加 IBL 天光约 900，合计 ~3400 × 2.66e-4 ≈ 0.9，正好落在
-/// TonyMcMapface 中段。
-pub const EXPOSURE_EV100: f32 = 11.6;
-
 /// 距离雾规格（`FogSpec::Linear` / `Exponential` 对应原 `FogFalloff`）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FogSpec {
@@ -367,7 +360,11 @@ mod tests {
         let cost = |lv: QualityLevel| {
             let p = QualityProfile::of(lv);
             p.shadow_map_size * p.shadow_cascades as u32
-                + if p.volumetric_steps.is_some() { 5000 } else { 0 }
+                + if p.volumetric_steps.is_some() {
+                    5000
+                } else {
+                    0
+                }
                 + if p.ssao.is_some() { 3000 } else { 0 }
                 + if p.contact_shadows { 500 } else { 0 }
                 + if p.depth_of_field { 400 } else { 0 }
@@ -389,7 +386,10 @@ mod tests {
     fn bloom_is_energy_conserving_by_range() {
         for lv in QualityLevel::ALL {
             if let Some(b) = QualityProfile::of(lv).bloom {
-                assert!(b.intensity > 0.0 && b.intensity <= 1.0, "{lv:?} Bloom 强度越界");
+                assert!(
+                    b.intensity > 0.0 && b.intensity <= 1.0,
+                    "{lv:?} Bloom 强度越界"
+                );
                 assert_eq!(b.high_pass_frequency, 1.0, "改了高通过滤频段");
             }
         }

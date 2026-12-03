@@ -13,8 +13,8 @@ use vf_frame::{Distortion, GamutCompress, Grain, LateralCa, Lens, RollingShutter
 
 use crate::clock::GameClock;
 use crate::quality::{
-    AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, QualityLevel, QualityProfile,
-    SmaaPreset, SsaoLevel, Tonemap,
+    AntiAlias, BloomParams, FogSpec, GradingParams, QualityLevel, QualityProfile, SmaaPreset,
+    SsaoLevel, Tonemap,
 };
 use crate::sky::{SkyParams, air_fog_color, sky_params_at};
 use crate::water::{select_view_fx, underwater_at};
@@ -57,13 +57,16 @@ pub struct CameraPlan {
 }
 
 impl CameraPlan {
-    /// 默认 bodycam：24mm、f/8、1/100、给定 ISO、20ms 卷帘、轻畸变与色差。
+    /// 默认 bodycam：24mm、f/2、1/50、给定 ISO、20ms 卷帘、轻畸变与色差。
+    ///
+    /// f/2 + 1/50 是记录仪在夜间的真实工作点；白天要不要收光圈由调用方改
+    /// `f_number`，不再写死一个"看得见就行"的 f/8。
     pub fn bodycam(iso: f32) -> Self {
         Self {
             enabled: true,
             lens: Lens::BODYCAM,
-            f_number: 8.0,
-            shutter_s: 1.0 / 100.0,
+            f_number: 2.0,
+            shutter_s: 1.0 / 50.0,
             iso,
             distortion: Distortion {
                 k1: 0.08,
@@ -83,6 +86,15 @@ impl CameraPlan {
 
     pub fn focal_px(&self, width: u32) -> f32 {
         self.lens.focal_px(width)
+    }
+
+    /// 物理曝光值 EV100：`log2(N²/t) − log2(ISO/100)`。
+    ///
+    /// 这是相机设置自身的结果，不再是一个按场景手调的常数。
+    /// 曝光倍率 = `2^-EV100 / 1.2`（`vf-raster::post` 里执行）。
+    pub fn ev100(&self) -> f32 {
+        let camera_ev = (self.f_number * self.f_number / self.shutter_s.max(1e-9)).log2();
+        camera_ev - (self.iso.max(1.0) / 100.0).log2()
     }
 }
 
@@ -106,7 +118,8 @@ pub struct RenderPlan {
     pub grading: GradingParams,
     /// Bloom；`None` = 该档关闭
     pub bloom: Option<BloomParams>,
-    /// 相机曝光 EV100（场景走物理单位，必须靠它压回 tonemapper 区间）
+    /// 相机曝光 EV100：由镜头/快门/ISO 推出（见 `CameraPlan::ev100`）。
+    /// 曾经是常数 11.6（按地形场景标定的白天值），物理化后不再有第二个来源。
     pub exposure_ev100: f32,
     /// 抗锯齿方式
     pub aa: AntiAlias,
@@ -131,12 +144,7 @@ pub struct RenderPlan {
 
 impl RenderPlan {
     /// 主入口：给时刻、画质档、相机高度与该处水面高度，算出这一帧该长什么样。
-    pub fn assemble(
-        t: f32,
-        quality: QualityLevel,
-        cam_y: f32,
-        surface_y: Option<f32>,
-    ) -> Self {
+    pub fn assemble(t: f32, quality: QualityLevel, cam_y: f32, surface_y: Option<f32>) -> Self {
         Self::assemble_with_camera(t, quality, cam_y, surface_y, CameraPlan::bodycam(100.0))
     }
 
@@ -153,6 +161,7 @@ impl RenderPlan {
         let sky = sky_params_at(t);
         let underwater = underwater_at(cam_y, surface_y);
         let (fog, grading) = select_view_fx(underwater, air_fog_color(&sky));
+        let exposure_ev100 = camera.ev100();
         Self {
             t,
             camera,
@@ -164,7 +173,7 @@ impl RenderPlan {
             fog,
             grading,
             bloom: profile.bloom,
-            exposure_ev100: EXPOSURE_EV100,
+            exposure_ev100,
             aa: profile.aa,
             msaa_samples: profile.msaa_samples,
             ssao: profile.ssao,
@@ -185,7 +194,12 @@ impl RenderPlan {
     }
 
     /// 从时钟直接装配（省得调用方再取 `clock.t`）。
-    pub fn from_clock(clock: &GameClock, quality: QualityLevel, cam_y: f32, surface_y: Option<f32>) -> Self {
+    pub fn from_clock(
+        clock: &GameClock,
+        quality: QualityLevel,
+        cam_y: f32,
+        surface_y: Option<f32>,
+    ) -> Self {
         Self::assemble(clock.t, quality, cam_y, surface_y)
     }
 
@@ -319,7 +333,10 @@ mod tests {
         assert!(end > 100.0 && start < end);
         let expect = air_fog_color(&sky_params_at(0.5));
         assert_eq!(color, expect, "雾色没跟天穹走");
-        assert!((p.sun_lux - 20_000.0).abs() < 1e-3, "正午照度应为 20000 lux");
+        assert!(
+            (p.sun_lux - 20_000.0).abs() < 1e-3,
+            "正午照度应为 20000 lux"
+        );
     }
 
     /// 水下：指数雾密度 0.16 + 压暗调色，几何/光量不变
@@ -332,7 +349,10 @@ mod tests {
             panic!("水下应为指数雾");
         };
         assert!((density - 0.16).abs() < 1e-6);
-        assert!(water.grading.global.exposure < air.grading.global.exposure, "水下应变暗");
+        assert!(
+            water.grading.global.exposure < air.grading.global.exposure,
+            "水下应变暗"
+        );
         assert_eq!(water.sun_lux, air.sun_lux, "入水不改变太阳照度");
     }
 
@@ -359,7 +379,10 @@ mod tests {
         for i in 0..40 {
             let t = i as f32 / 40.0;
             let p = RenderPlan::assemble(t, QualityLevel::Ultra, 3.0, None);
-            assert!((p.sun_lux - p.sky.sun_intensity).abs() < 1e-4, "t={t:.3} 照度不是天穹给的");
+            assert!(
+                (p.sun_lux - p.sky.sun_intensity).abs() < 1e-4,
+                "t={t:.3} 照度不是天穹给的"
+            );
             assert!((p.sun_dir().length() - 1.0).abs() < 1e-4);
         }
     }
@@ -386,7 +409,10 @@ mod tests {
             taa: false,
             ..BackendCaps::FULL
         });
-        assert!(matches!(smaa_only.aa, AntiAlias::Smaa(_)), "TAA 不支持时应退 SMAA");
+        assert!(
+            matches!(smaa_only.aa, AntiAlias::Smaa(_)),
+            "TAA 不支持时应退 SMAA"
+        );
         let min = ultra.clone().degraded(&BackendCaps::MINIMAL);
         assert!(matches!(min.aa, AntiAlias::Smaa(_)));
         assert!(min.bloom.is_some(), "Bloom 是最便宜的'像现实'项，不该砍");
@@ -401,9 +427,34 @@ mod tests {
     #[test]
     fn midnight_plan_is_dark_but_not_void() {
         let p = RenderPlan::assemble(0.0, QualityLevel::High, 8.0, None);
-        assert!(lum3(p.fog_color()) > 0.0 && lum3(p.fog_color()) < 0.12, "午夜远景亮度失真");
-        assert!(p.sun_lux < 500.0, "午夜照度应为月光量级");
+        assert!(
+            lum3(p.fog_color()) > 0.0 && lum3(p.fog_color()) < 0.12,
+            "午夜远景亮度失真"
+        );
+        assert!(p.sun_lux < 1.0, "午夜照度应为真实月光量级（<1 lux）");
         assert!(p.sky.stars > 0.5);
+    }
+
+    /// EV100 由相机设置推出：f/2、1/50、ISO800 = 4.6439；ISO 翻倍正好 −1 EV。
+    #[test]
+    fn exposure_ev100_is_derived_from_camera() {
+        let cam = CameraPlan::bodycam(800.0);
+        assert!(
+            (cam.ev100() - 4.6439).abs() < 1e-3,
+            "EV100 实测 {}",
+            cam.ev100()
+        );
+        let p = RenderPlan::assemble_with_camera(0.0, QualityLevel::High, 1.7, None, cam.clone());
+        assert!(
+            (p.exposure_ev100 - cam.ev100()).abs() < 1e-6,
+            "计划里的 EV 不是相机给的"
+        );
+        let mut brighter = cam;
+        brighter.iso = 1600.0;
+        assert!(
+            (brighter.ev100() - p.exposure_ev100 + 1.0).abs() < 1e-5,
+            "ISO 翻倍应低 1 EV"
+        );
     }
 
     #[test]
@@ -411,7 +462,10 @@ mod tests {
         let p = RenderPlan::assemble(0.5, QualityLevel::High, 1.7, None);
         assert!(p.camera.enabled, "默认相机应启用镜头模型");
         assert_eq!(p.camera.iso, 100.0);
-        assert!((p.camera.focal_px(1920) - 1280.0).abs() < 0.01, "24mm@36mm、1920 宽应在 1280px");
+        assert!(
+            (p.camera.focal_px(1920) - 1280.0).abs() < 0.01,
+            "24mm@36mm、1920 宽应在 1280px"
+        );
         assert!(p.camera.grain.is_some());
         assert_eq!(p.camera.quantize_bits, Some(8));
     }

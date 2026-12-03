@@ -1,0 +1,82 @@
+metric,value,unit,note
+width,960,px,
+height,540,px,
+triangles,416,count,
+scene_lamp_candela,20000,cd,路灯发光强度
+scene_lamp_lux_at_probe,149.48,lux,9 m 外路面照度（平方反比）
+scene_asphalt_luminance,1.181,cd/m2,基础反照率 0.055、Lambertian
+scene_ambient_lux,3.68,lux,天空辐照度（RGB 均值）
+scene_fog_luminance,1.21,cd/m2,雾辐亮度（RGB 均值）
+scene_sky_horizon,3.25,cd/m2,地平线辐亮度
+scene_sun_lux,0.300,lux,午夜太阳照度（计划）
+scene_sun_ndl,-0.944,,路面 N·L（负值=地平线下）
+scene_sun_share,0.0000,%,太阳占路面照度比例
+plan_f_number,2.0,f/,
+plan_shutter,1/50,s,
+plan_iso,800,ISO,
+plan_ev100,4.644,EV,log2(N²/t) − log2(ISO/100)
+high_exposure_scale,0.0333,x,2^-EV100/1.2（无单位桥）
+high_grain_amplitude,0.033941,sRGB,plan.camera.grain
+exposure_1stop_ratio,2.0000,x,+1 档后的显影倍率
+lamp_post_exposure,66.7,x,灯头 2000 cd/m² × 曝光
+tail_post_exposure,10.0,x,尾灯 300 cd/m² × 曝光
+low_ssaa,1,x,由 plan.aa 决定
+low_bloom_intensity,0.000,,plan.bloom
+low_ssr,false,,plan.ssr
+low_exposure_scale,0.0333,x,
+low_hdr_ms,148.313,ms,光栅+着色
+low_develop_ms,203.202,ms,显影（含 chroma 4:2:0）
+low_png_ms,12.669,ms,
+low_total_ms,364.184,ms,
+low_fps_equiv,2.746,fps,1/total
+low_mean_code,29.80,0..255,整幅平均 sRGB
+low_mean_abs_vs_high,0.36,0..255,逐通道平均绝对差
+low_max_abs_vs_high,249,0..255,逐通道最大绝对差
+low_pixels_gt8,4748,count,至少一个通道差 >8 的像素
+low_pct_gt8,0.916,%,
+low_png_bytes,1555923,bytes,
+medium_ssaa,2,x,由 plan.aa 决定
+medium_bloom_intensity,0.120,,plan.bloom
+medium_ssr,true,,plan.ssr
+medium_exposure_scale,0.0333,x,
+medium_hdr_ms,630.237,ms,光栅+着色
+medium_develop_ms,195.730,ms,显影（含 chroma 4:2:0）
+medium_png_ms,11.415,ms,
+medium_total_ms,837.382,ms,
+medium_fps_equiv,1.194,fps,1/total
+medium_mean_code,30.05,0..255,整幅平均 sRGB
+medium_mean_abs_vs_high,0.03,0..255,逐通道平均绝对差
+medium_max_abs_vs_high,31,0..255,逐通道最大绝对差
+medium_pixels_gt8,767,count,至少一个通道差 >8 的像素
+medium_pct_gt8,0.148,%,
+medium_png_bytes,1555923,bytes,
+high_ssaa,2,x,由 plan.aa 决定
+high_bloom_intensity,0.180,,plan.bloom
+high_ssr,true,,plan.ssr
+high_exposure_scale,0.0333,x,
+high_hdr_ms,582.457,ms,光栅+着色
+high_develop_ms,196.358,ms,显影（含 chroma 4:2:0）
+high_png_ms,11.155,ms,
+high_total_ms,789.970,ms,
+high_fps_equiv,1.266,fps,1/total
+high_mean_code,30.08,0..255,整幅平均 sRGB
+high_mean_abs_vs_high,0.00,0..255,逐通道平均绝对差
+high_max_abs_vs_high,0,0..255,逐通道最大绝对差
+high_pixels_gt8,0,count,至少一个通道差 >8 的像素
+high_pct_gt8,0.000,%,
+high_png_bytes,1555923,bytes,
+ultra_ssaa,2,x,由 plan.aa 决定
+ultra_bloom_intensity,0.240,,plan.bloom
+ultra_ssr,true,,plan.ssr
+ultra_exposure_scale,0.0333,x,
+ultra_hdr_ms,589.422,ms,光栅+着色
+ultra_develop_ms,194.647,ms,显影（含 chroma 4:2:0）
+ultra_png_ms,11.116,ms,
+ultra_total_ms,795.185,ms,
+ultra_fps_equiv,1.258,fps,1/total
+ultra_mean_code,30.11,0..255,整幅平均 sRGB
+ultra_mean_abs_vs_high,0.03,0..255,逐通道平均绝对差
+ultra_max_abs_vs_high,23,0..255,逐通道最大绝对差
+ultra_pixels_gt8,746,count,至少一个通道差 >8 的像素
+ultra_pct_gt8,0.144,%,
+ultra_png_bytes,1555923,bytes,

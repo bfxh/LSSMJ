@@ -7,9 +7,8 @@
 //! 畸变/暗角/色差、ISO/颗粒、曝光档位、色域压缩、色度下采样、量化位深、Bloom、SSR
 //! 全部从计划读。这个文件里不再写第二套默认值。
 //!
-//! 唯一的外来量是 `scene_gain`：夜街调试场景的灯不是按 cd/m² 记账的（灯头 95，
-//! 不是 20000 cd），所以物理曝光公式和这套任意单位之间需要一座"单位桥"。
-//! 桥的值由冻结当前成片亮度标定，见 `scene::NIGHT_STREET_GAIN`。
+//! 从格 10 起，场景也按物理单位记账（坎德拉、cd/m²、lux），`scene_gain` 这座
+//! "单位桥"被拆掉：曝光就是 `2^-EV100/1.2`，EV100 由相机设置推出。
 
 use glam::Vec3;
 use vf_frame::{
@@ -70,10 +69,7 @@ impl Default for Develop {
 
 impl Develop {
     /// 计划 → 显影参数。**这是格 9 的闭环入口**：调用方不再自己拼参数。
-    ///
-    /// `scene_gain` 只补偿"场景资产单位 ≠ 物理单位"，不是曝光旋钮；
-    /// 场景改物理单位后它必须等于 1，届时删掉这个参数。
-    pub fn from_plan(plan: &RenderPlan, scene_gain: f32) -> Self {
+    pub fn from_plan(plan: &RenderPlan) -> Self {
         let cam = &plan.camera;
         Self {
             lens: cam.lens,
@@ -82,7 +78,7 @@ impl Develop {
             vignette: cam.vignette,
             ca: cam.ca,
             grain: cam.grain,
-            exposure: exposure_for(plan, scene_gain),
+            exposure: exposure_for(plan),
             gamut: cam.gamut_compress,
             rain: false,
             bloom: plan.bloom,
@@ -95,11 +91,10 @@ impl Develop {
     }
 }
 
-/// 物理曝光：`2^-EV100` 是 ISO100 的基准，ISO 每翻倍多一档，补偿档数直接叠加。
+/// 物理曝光：`2^-EV100` 是 ISO100 的基准，EV100 已含 ISO 与光圈/快门。
 /// 除以 1.2 是 404 一直用的标定（把 3400 cd/m² 压到 tonemapper 中段）。
-pub fn exposure_for(plan: &RenderPlan, scene_gain: f32) -> f32 {
-    let iso_gain = (plan.camera.iso / 100.0).max(1e-4);
-    2f32.powf(-plan.exposure_ev100 + plan.camera.exposure_stops) / 1.2 * iso_gain * scene_gain
+pub fn exposure_for(plan: &RenderPlan) -> f32 {
+    2f32.powf(-plan.exposure_ev100 + plan.camera.exposure_stops) / 1.2
 }
 
 fn bilinear(hdr: &[Vec3], w: u32, h: u32, x: f32, y: f32, channel: usize) -> f32 {
@@ -167,6 +162,9 @@ fn bloom_buffer(hdr: &[Vec3], w: u32, h: u32, exposure: f32) -> (Vec<Vec3>, u32,
                 }
             }
             let c = acc / n * exposure;
+            // 物理化后灯头是 2000 cd/m²，曝光后 ~80；不钳位 bloom 会整屏发白。
+            // 4.0 是"眩光还没做能量守恒/滚降"的临时上限（见 README 局限 11）。
+            let c = c.min(Vec3::splat(4.0));
             let lum = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z;
             // 只让明显高过中灰的部分溢出（阈值 1.0 是这套单级 bloom 的实现常数）
             if lum > 1.0 {
@@ -337,19 +335,18 @@ pub fn develop(
     } else {
         vec![0.0; (w * h) as usize]
     };
-    let bloom = if p.bloom.is_some() {
-        Some(bloom_buffer(hdr, w, h, p.exposure))
-    } else {
-        None
-    };
-    let bloom_weight = p.bloom.as_ref().map(|b| b.intensity).unwrap_or(0.0);
+    let n = (w * h) as usize;
 
-    let mut img = vec![Vec3::ZERO; (w * h) as usize];
+    // 第一遍：场景辐亮度 × 曝光，湿面反射在这里加。
+    // 必须在 bloom 之前——物理亮度下灯/窗在湿地上反射会到 1+，
+    // 若排在 bloom 之后，它就是一个没有眩光的硬边白块（格 9 的低亮度掩盖了这件事）。
+    let mut lit = vec![Vec3::ZERO; n];
     for y in 0..h {
         for x in 0..w {
             let p_px = glam::Vec2::new(x as f32 + 0.5 - cx, cy - (y as f32 + 0.5));
             let ideal = if p.lens_enabled {
-                p.distortion.undistort(glam::Vec2::new(p_px.x / f, p_px.y / f))
+                p.distortion
+                    .undistort(glam::Vec2::new(p_px.x / f, p_px.y / f))
             } else {
                 glam::Vec2::new(p_px.x / f, p_px.y / f)
             };
@@ -371,10 +368,40 @@ pub fn develop(
                     let sx = cx + ideal.x * f;
                     let sy = cy - ideal.y * f;
                     if let Some(refl) = ssr(hdr, normal, depth, cam, p.lens, w, h, sx, sy) {
-                        rgb += refl * 0.35;
+                        // 反射是辐亮度，必须和直射一样乘曝光；格 9 直接加原始 HDR，
+                        // 在旧的低辐亮度场景里看着"刚好"，物理单位下会亮 ~30 倍。
+                        // 权重用水面 Fresnel（掠射高、正视低），不再是固定 0.35。
+                        let idx = (y * w + x) as usize;
+                        let d = depth[idx];
+                        if d.is_finite() {
+                            let n = normal[idx];
+                            let pc = Vec3::new((sx - cx) / f * d, -(sy - cy) / f * d, d);
+                            let world =
+                                cam.pos + cam.right * pc.x + cam.up * pc.y + cam.forward * pc.z;
+                            let view = (cam.pos - world).normalize_or_zero();
+                            let fres = 0.02 + 0.98 * (1.0 - n.dot(view).max(0.0)).powi(5);
+                            rgb += (refl * (fres * p.exposure)).min(Vec3::splat(4.0));
+                        }
                     }
                 }
             }
+            lit[(y * w + x) as usize] = rgb;
+        }
+    }
+
+    let bloom = if p.bloom.is_some() {
+        // lit 已经是"曝光后"的辐亮度，这里不再乘第二次曝光
+        Some(bloom_buffer(&lit, w, h, 1.0))
+    } else {
+        None
+    };
+    let bloom_weight = p.bloom.as_ref().map(|b| b.intensity).unwrap_or(0.0);
+
+    let mut img = vec![Vec3::ZERO; n];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) as usize;
+            let mut rgb = lit[idx];
             if let Some((bloom_buf, bw, bh)) = &bloom {
                 let bx = ((x / 4) as u32).min(*bw - 1);
                 let by = ((y / 4) as u32).min(*bh - 1);
@@ -393,7 +420,6 @@ pub fn develop(
                 srgb_encode(mapped[2]),
             );
 
-            let idx = (y * w + x) as usize;
             if p.rain {
                 let a = rain[idx];
                 srgb += Vec3::new(0.50, 0.56, 0.66) * a;
@@ -440,7 +466,7 @@ mod tests {
             },
         );
         assert_eq!(img.len(), 8 * 8 * 3);
-        assert!(img.iter().all(|v| *v <= 255));
+        assert!(img.iter().all(|v| (*v as u16) <= 255));
         assert!(img.iter().any(|v| *v > 0), "画面不该全黑");
     }
 
@@ -476,26 +502,32 @@ mod tests {
         assert!(d.iter().all(|c| c.length() == 0.0), "全黑不该有 bloom");
     }
 
-    /// 格 9 判据：曝光只由计划决定。+1 档必须正好 ×2；ISO 800 必须比 ISO100 亮 3 档。
+    /// 格 9/10 判据：曝光只由计划快照决定。+1 档正好 ×2；ISO800 比 ISO100 亮 3 档。
     #[test]
     fn exposure_comes_from_the_plan() {
-        let mut plan = RenderPlan::assemble_with_camera(
+        let base = RenderPlan::assemble_with_camera(
             0.0,
             vf_gfx::QualityLevel::High,
             1.42,
             None,
             vf_gfx::CameraPlan::bodycam(100.0),
         );
-        let base = exposure_for(&plan, 1.0);
-        let one_stop = {
-            plan.camera.exposure_stops += 1.0;
-            exposure_for(&plan, 1.0)
-        };
-        assert!((one_stop / base - 2.0).abs() < 1e-5, "1 档应 ×2，实测 {}", one_stop / base);
+        let mut plus_one = vf_gfx::CameraPlan::bodycam(100.0);
+        plus_one.exposure_stops = 1.0;
+        let one_stop =
+            RenderPlan::assemble_with_camera(0.0, vf_gfx::QualityLevel::High, 1.42, None, plus_one);
+        let r = exposure_for(&one_stop) / exposure_for(&base);
+        assert!((r - 2.0).abs() < 1e-5, "1 档应 ×2，实测 {r}");
 
-        plan.camera.exposure_stops = 0.0;
-        plan.camera.iso = 800.0;
-        assert!((exposure_for(&plan, 1.0) / base - 8.0).abs() < 1e-4, "ISO800 应 ×8");
+        let iso800 = RenderPlan::assemble_with_camera(
+            0.0,
+            vf_gfx::QualityLevel::High,
+            1.42,
+            None,
+            vf_gfx::CameraPlan::bodycam(800.0),
+        );
+        let r = exposure_for(&iso800) / exposure_for(&base);
+        assert!((r - 8.0).abs() < 1e-4, "ISO800 应 ×8，实测 {r}");
     }
 
     /// 格 9 判据：镜头开关只影响几何（角落采样位移），不影响中心像素。

@@ -59,7 +59,9 @@ const KEYS: [Key; 4] = [
         horizon: Vec3::new(0.055, 0.075, 0.140),
         ground: Vec3::new(0.020, 0.020, 0.028),
         sun_color: Vec3::new(0.55, 0.62, 0.85), // 月光冷色
-        sun_intensity: 300.0,
+        // 满月照度 0.1–1 lux。旧值 300 是白天的 1/66，不是月光；
+        // 物理化后按真实量级记账（方向光在午夜本就在地平线下，主要是参数诚实）。
+        sun_intensity: 0.3,
         sun_disc: 0.35,
         stars: 1.0,
         ambient: 0.06,

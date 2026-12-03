@@ -23,12 +23,11 @@ pub mod water;
 
 pub use backend::{RenderBackend, material_table};
 pub use clock::{GameClock, sun_direction_at, tick_t};
-pub use plan::{BackendCaps, CameraPlan, RenderPlan, ShadowSpec};
 pub use materials::{MatKey, MatParams, build_material, cat_base, key_for_category};
+pub use plan::{BackendCaps, CameraPlan, RenderPlan, ShadowSpec};
 pub use quality::{
-    AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, GradingSection, QualityLevel,
-    QualityProfile, SmaaPreset, SsaoLevel, Tonemap, air_fog, air_grading, underwater_fog,
-    underwater_grading,
+    AntiAlias, BloomParams, FogSpec, GradingParams, GradingSection, QualityLevel, QualityProfile,
+    SmaaPreset, SsaoLevel, Tonemap, air_fog, air_grading, underwater_fog, underwater_grading,
 };
 pub use sky::{SkyParams, air_fog_color, sky_params_at};
 pub use water::{WaterState, select_view_fx, underwater_at};
