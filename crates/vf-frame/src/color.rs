@@ -31,6 +31,27 @@ pub fn srgb_encode(c: f32) -> f32 {
     }
 }
 
+/// 校准过的 shoulder 曲线：**中灰不动**，只压高光。
+///
+/// `knee` 以下严格线性（18% 灰原样穿过，sRGB 编码后 0.461），
+/// `knee` 以上用指数 shoulder 收到 `white` 附近。
+/// 这条曲线的意义不是"好看"，而是"可对账"：它把中灰钉死在 0.18，
+/// 让后面所有关于曝光的讨论有一个不动的参照点。
+pub fn shoulder_filmic(x: f32, knee: f32, white: f32) -> f32 {
+
+    let x = x.max(0.0);
+    let knee = knee.clamp(0.05, 0.95);
+    let white = white.max(knee + 1e-3);
+    if x <= knee {
+        return x;
+    }
+    let e = x - knee;
+    let m = white - knee;
+    let t = (e / m) * 2.2;
+    knee + (1.0 - knee) * (1.0 - (-t).exp())
+}
+
+
 /// 8 bit 量化（无抖动）。
 pub fn quantize8(c: f32) -> f32 {
     (c.clamp(0.0, 1.0) * 255.0).round() / 255.0
@@ -195,5 +216,25 @@ mod tests {
         assert!((0.45..=0.62).contains(&v), "18% 灰最终编码 {v}");
         let w = srgb_encode(aces_filmic(1.0));
         assert!(w > 0.85, "白点 {w}");
+    }
+
+    /// 校准曲线：中灰必须原样穿过（sRGB 0.461），高光才压
+    #[test]
+    fn shoulder_keeps_mid_grey_exact() {
+        let y = shoulder_filmic(0.18, 0.75, 4.0);
+        assert!((y - 0.18).abs() < 1e-6, "中灰被动了：{y}");
+        let s = srgb_encode(y);
+        assert!((s - 0.461).abs() < 0.005, "中灰 sRGB {s}");
+        let y1 = shoulder_filmic(1.0, 0.75, 4.0);
+        assert!((0.7..0.9).contains(&y1), "1.0 应压到 0.79 附近，实测 {y1}");
+        let y4 = shoulder_filmic(4.0, 0.75, 4.0);
+        assert!(y4 > 0.95 && y4 <= 1.0, "白点 {y4}");
+        let mut prev = shoulder_filmic(0.0, 0.75, 4.0);
+        for i in 1..=400 {
+            let x = i as f32 / 100.0;
+            let cur = shoulder_filmic(x, 0.75, 4.0);
+            assert!(cur >= prev - 1e-6, "x={x} 非单调");
+            prev = cur;
+        }
     }
 }

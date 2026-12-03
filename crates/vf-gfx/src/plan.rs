@@ -9,6 +9,8 @@
 
 use glam::Vec3;
 
+use vf_frame::{Distortion, Grain, LateralCa, Lens, RollingShutter, Vignette};
+
 use crate::clock::GameClock;
 use crate::quality::{
     AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, QualityLevel, QualityProfile,
@@ -30,11 +32,64 @@ pub struct ShadowSpec {
     pub first_bound: f32,
 }
 
+/// 相机计划：镜头 + 机身 + 信号参数的一次性快照。
+///
+/// `enabled = false` 表示后端没有镜头模型（或玩家关了镜头特效）：引擎应忽略
+/// 畸变/暗角/色差/卷帘，但**曝光与信号仍然有效**——别把"没有镜头"当成"没有相机"。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraPlan {
+    pub enabled: bool,
+    pub lens: Lens,
+    pub f_number: f32,
+    pub shutter_s: f32,
+    pub iso: f32,
+    pub distortion: Distortion,
+    pub vignette: Vignette,
+    pub ca: LateralCa,
+    pub rolling_shutter: RollingShutter,
+    /// 自动曝光给出的补偿档数（0 = 物理曝光正好）。
+    pub exposure_stops: f32,
+    pub grain: Option<Grain>,
+    pub chroma_420: bool,
+    pub quantize_bits: Option<u8>,
+}
+
+impl CameraPlan {
+    /// 默认 bodycam：24mm、f/8、1/100、给定 ISO、20ms 卷帘、轻畸变与色差。
+    pub fn bodycam(iso: f32) -> Self {
+        Self {
+            enabled: true,
+            lens: Lens::BODYCAM,
+            f_number: 8.0,
+            shutter_s: 1.0 / 100.0,
+            iso,
+            distortion: Distortion {
+                k1: 0.08,
+                k2: -0.02,
+                k3: 0.0,
+            },
+            vignette: Vignette::default(),
+            ca: LateralCa { strength: 0.0015 },
+            rolling_shutter: RollingShutter { row_span_s: 0.020 },
+            exposure_stops: 0.0,
+            grain: Some(Grain::for_iso(iso, 0x0404)),
+            chroma_420: true,
+            quantize_bits: Some(8),
+        }
+    }
+
+    pub fn focal_px(&self, width: u32) -> f32 {
+        self.lens.focal_px(width)
+    }
+}
+
 /// 一帧的渲染计划。引擎侧的 `apply_plan` 只需按字段逐项落实。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderPlan {
     /// 游戏时刻（0 午夜 / 0.25 日出 / 0.5 正午 / 0.75 日落）
     pub t: f32,
+    /// 相机与镜头（唯一的"被拍下来"参数源）
+    pub camera: CameraPlan,
     /// 天穹 + 太阳盘参数（唯一数据源）
     pub sky: SkyParams,
     /// 方向光照度（lux）——**唯一来源**：天穹关键帧的 `sun_intensity`。
@@ -77,6 +132,17 @@ impl RenderPlan {
         cam_y: f32,
         surface_y: Option<f32>,
     ) -> Self {
+        Self::assemble_with_camera(t, quality, cam_y, surface_y, CameraPlan::bodycam(100.0))
+    }
+
+    /// 装配入口（可带自定义相机）。
+    pub fn assemble_with_camera(
+        t: f32,
+        quality: QualityLevel,
+        cam_y: f32,
+        surface_y: Option<f32>,
+        camera: CameraPlan,
+    ) -> Self {
         let t = t.rem_euclid(1.0);
         let profile = QualityProfile::of(quality);
         let sky = sky_params_at(t);
@@ -84,6 +150,7 @@ impl RenderPlan {
         let (fog, grading) = select_view_fx(underwater, air_fog_color(&sky));
         Self {
             t,
+            camera,
             // 方向光照度以天穹为准：原实现里 day_night 与 apply_quality 各写一次，
             // 谁后跑谁赢，画面随调度顺序抖。单来源后不可能再出现。
             sun_lux: sky.sun_intensity,
@@ -139,6 +206,10 @@ impl RenderPlan {
         if !caps.motion_blur {
             self.motion_blur = false;
         }
+        if !caps.lens_model {
+            // 只关镜头项，不动曝光/颗粒/量化：那些是"信号"，不是"镜片"。
+            self.camera.enabled = false;
+        }
         self.aa = match (caps.taa, caps.smaa, self.aa) {
             (_, _, AntiAlias::Fxaa) => AntiAlias::Fxaa,
             (true, _, a) => a,
@@ -180,6 +251,8 @@ pub struct BackendCaps {
     pub contact_shadows: bool,
     pub depth_of_field: bool,
     pub motion_blur: bool,
+    /// 镜头模型（畸变/暗角/色差/卷帘）。关掉后画面会"太干净"，不像被拍下来的。
+    pub lens_model: bool,
 }
 
 impl BackendCaps {
@@ -194,6 +267,7 @@ impl BackendCaps {
         contact_shadows: true,
         depth_of_field: true,
         motion_blur: true,
+        lens_model: true,
     };
 
     /// 第一版自研后端：能跑、能看，暂时只做直接光 + 距离雾
@@ -207,6 +281,7 @@ impl BackendCaps {
         contact_shadows: false,
         depth_of_field: false,
         motion_blur: false,
+        lens_model: true,
     };
 }
 
@@ -317,5 +392,41 @@ mod tests {
         assert!(lum3(p.fog_color()) > 0.0 && lum3(p.fog_color()) < 0.12, "午夜远景亮度失真");
         assert!(p.sun_lux < 500.0, "午夜照度应为月光量级");
         assert!(p.sky.stars > 0.5);
+    }
+
+    #[test]
+    fn camera_is_part_of_plan_not_a_loose_system() {
+        let p = RenderPlan::assemble(0.5, QualityLevel::High, 1.7, None);
+        assert!(p.camera.enabled, "默认相机应启用镜头模型");
+        assert_eq!(p.camera.iso, 100.0);
+        assert!((p.camera.focal_px(1920) - 1280.0).abs() < 0.01, "24mm@36mm、1920 宽应在 1280px");
+        assert!(p.camera.grain.is_some());
+        assert_eq!(p.camera.quantize_bits, Some(8));
+    }
+
+    #[test]
+    fn without_lens_model_exposure_and_signal_survive() {
+        let base = RenderPlan::assemble(0.5, QualityLevel::High, 1.7, None);
+        let caps = BackendCaps {
+            lens_model: false,
+            ..BackendCaps::FULL
+        };
+        let p = base.clone().degraded(&caps);
+        assert!(!p.camera.enabled, "关镜头后必须明确关闭");
+        assert_eq!(p.camera.iso, base.camera.iso, "ISO 是传感器，不是镜片");
+        assert_eq!(p.camera.exposure_stops, base.camera.exposure_stops);
+        assert_eq!(p.exposure_ev100, base.exposure_ev100);
+        assert_eq!(p.camera.quantize_bits, Some(8), "8bit 是记录仪，不是镜头");
+    }
+
+    #[test]
+    fn custom_camera_snapshot_reaches_the_plan_verbatim() {
+        let mut cam = CameraPlan::bodycam(800.0);
+        cam.exposure_stops = -0.234;
+        cam.f_number = 4.0;
+        let p = RenderPlan::assemble_with_camera(0.5, QualityLevel::Ultra, 1.7, None, cam.clone());
+        assert_eq!(p.camera, cam);
+        assert_eq!(p.camera.f_number, 4.0);
+        assert!((p.camera.grain.unwrap().amplitude - 0.012 * (8.0f32).sqrt()).abs() < 1e-4);
     }
 }

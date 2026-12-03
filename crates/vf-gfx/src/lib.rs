@@ -23,7 +23,7 @@ pub mod water;
 
 pub use backend::{RenderBackend, material_table};
 pub use clock::{GameClock, sun_direction_at, tick_t};
-pub use plan::{BackendCaps, RenderPlan, ShadowSpec};
+pub use plan::{BackendCaps, CameraPlan, RenderPlan, ShadowSpec};
 pub use materials::{MatKey, MatParams, build_material, cat_base, key_for_category};
 pub use quality::{
     AntiAlias, BloomParams, EXPOSURE_EV100, FogSpec, GradingParams, GradingSection, QualityLevel,

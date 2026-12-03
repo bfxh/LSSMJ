@@ -1,0 +1,28 @@
+metric,value,unit,note
+lens_focal_px_1920,1280.000000,px,24mm / 36mm 传感器
+lens_hfov,73.739792,deg,水平视场
+camera_f_number,8.000000,f,机身设定
+camera_shutter,0.010000,s,1/100
+camera_iso,100.000000,ISO,传感器
+camera_exposure_stops,-0.234000,EV,AE 快照
+camera_enabled,1.000000,bool,FULL 后端
+camera_enabled_no_lens,0.000000,bool,lens_model=false
+exposure_ev100_kept,11.600000,EV,关镜头不动曝光
+iso_kept_no_lens,100.000000,ISO,关镜头不动 ISO
+mid_grey_target,0.461356,sRGB,18% 灰线性→sRGB
+mid_grey_aces_approx,0.553458,sRGB,Narkowicz 近似
+mid_grey_calibrated,0.461356,sRGB,shoulder_filmic(0.18) 应精确
+mid_grey_delta_rel,0.199632,ratio,ACES 近似偏亮多少
+mid_grey_delta_stops,0.262592,EV,偏亮折合档数
+srgb_at_1,1.000000,sRGB,线性输入未 tonemap
+aces_at_1,0.908230,sRGB,ACES 近似
+cal_at_1,0.900762,sRGB,校准 shoulder
+srgb_at_2,1.000000,sRGB,线性输入未 tonemap
+aces_at_2,0.961598,sRGB,ACES 近似
+cal_at_2,0.951283,sRGB,校准 shoulder
+srgb_at_4,1.000000,sRGB,线性输入未 tonemap
+aces_at_4,0.988223,sRGB,ACES 近似
+cal_at_4,0.987723,sRGB,校准 shoulder
+srgb_at_8,1.000000,sRGB,线性输入未 tonemap
+aces_at_8,1.000000,sRGB,ACES 近似
+cal_at_8,0.999187,sRGB,校准 shoulder

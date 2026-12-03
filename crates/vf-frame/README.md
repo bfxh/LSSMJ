@@ -7,7 +7,7 @@
 | 模块 | 回答什么 | 关键 API |
 |---|---|---|
 | `camera` | 这台机器（焦距/画幅/光圈/快门/ISO）会拍出什么几何与曝光 | `Lens`、`Distortion`、`Vignette`、`LateralCa`、`RollingShutter`、`ev_scene`/`ev_camera`、`AutoExposure` |
-| `color` | 线性场景怎么变成"一段视频" | `aces_filmic`、`srgb_encode`、`quantize8`、`Grain`、`chroma_subsample_420` |
+| `color` | 线性场景怎么变成"一段视频" | `aces_filmic`、`shoulder_filmic`、`srgb_encode`、`quantize8`、`Grain`、`chroma_subsample_420` |
 | `light` | 阴影为什么该是软的 | `pcss_penumbra_world`、`DepthTile::blocker_avg`、`contact_ao`、`HeightField::gtao`、`march_ssr` |
 
 ## 实测（`out/q1-3_measure.csv`，`cargo run --example measure`）
@@ -32,9 +32,25 @@
 | GTAO 平地 / 坑底 | 1.000 / 0.419 | 平地=1，坑<0.75 |
 | SSR 命中步（厚度 1.5）/ 厚度 0.5 拒绝 | 10 / 0（拒） | 位置与厚度 |
 
+## 格 4：相机进入计划（在 `vf-gfx`）
+
+`vf_gfx::RenderPlan` 新增 `camera: CameraPlan`（镜头/机身/信号的一次性快照），`BackendCaps` 新增 `lens_model` 能力位。关掉镜头只置 `camera.enabled=false`，**不动** ISO / 曝光 / 颗粒 / 8bit——那些是传感器与记录仪，不是镜片。装配入口 `assemble_with_camera(...)`，老 `assemble(...)` 用默认 bodycam(ISO100)。
+
+
+
+ACES 近似把 18% 灰抬到 0.553，比标准 0.461 亮 0.263 档——这不是"风格"，是错。新增 `shoulder_filmic(x, knee, white)`：`knee` 以下**严格线性**，只有高光进 shoulder。
+
+| 曲线 | 18% 灰（sRGB） | 1.0 输入 | 4.0 输入 |
+|---|---:|---:|---:|
+| 目标（线性→sRGB） | 0.4614 | 1.000 | 1.000 |
+| ACES 近似（Narkowicz） | 0.5535（+19.96%，+0.263 EV） | 0.9082 | 0.9882 |
+| 校准 shoulder（knee .75 / white 4） | **0.4614（精确）** | 0.9008 | 0.9877 |
+
+高光压缩量几乎一致（差 <0.01），差别全在中灰。结论：**要"像视频"，先钉中灰再谈 film look**；ACES 近似保留给"故意要电影感"的档。
+
 ## 已知局限（别当结论用）
 
-1. **ACES 是解析近似**（Narkowicz），不是 RRT+ODT。全链中灰落在 0.553，比标准 sRGB 的 0.461 亮约 20%——想"颜色准"就得换 48-nodule 拟合或 LUT，这是下一格的事。
+1. **ACES 仍是解析近似**（Narkowicz），不是 RRT+ODT；它偏亮 20% 的问题已由 `shoulder_filmic` 给出可对账的替代，但真正的 RRT+ODT 48-nodule 拟合 / LUT 还没做。
 2. **GTAO 是 CPU 核算版**，用于定判据与回归，不是 GPU 实现；真实版本要加双边滤波与半分辨率。
 3. **SSR 是一维厚度判定核**，验证"何时算命中、何时该拒"，不含法线/粗糙度门限与二分修正。
 4. **PCSS 只算了半影宽度与遮挡均值**，没有做方差过滤（blocker 深度方差决定过滤核大小），那一步要等有真实深度缓冲再补。
@@ -47,4 +63,13 @@ cd crates\vf-frame
 $env:CARGO_TARGET_DIR = 'D:\KF\.target-vf-frame'
 cargo test
 cargo run --example measure   # 输出 csv 到 stdout
+```
+
+格 4/5 的测量件在 `crates/vf-gfx`：
+
+```powershell
+cd crates\vf-gfx
+$env:CARGO_TARGET_DIR = 'D:\KF\.target-vf-frame'
+cargo test                     # 41 个（含相机计划 3 个）
+cargo run --example measure_camera   # 写 out\q4-q5_measure.csv
 ```
