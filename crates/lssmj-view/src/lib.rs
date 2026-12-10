@@ -5,6 +5,10 @@
 //! into these types.
 //!
 //! Version: `view-api/0`.
+//!
+//! Additive since the v0.1.0 release: [`PointerSample`] and
+//! [`ViewBackend::latest_pointer`]. Both are optional — a backend that does not
+//! implement them behaves exactly as before.
 
 #![forbid(unsafe_code)]
 
@@ -56,6 +60,39 @@ pub struct InputEvent {
     pub kind: InputKind,
     pub hit: Option<u32>,
     pub text: Option<String>,
+}
+
+/// Freshest raw pointer delta, readable at any time and never consumed.
+///
+/// This is the late-latch channel for the camera: instead of waiting for the
+/// next `drain_input` batch (which can be a whole tick late), the engine reads
+/// this right before a frame is submitted. `sample_ns` is a monotonic
+/// nanosecond timestamp on the same clock the host uses for latency markers,
+/// so an `Input` marker can be taken straight from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointerSample {
+    /// Monotonic nanoseconds at which the device produced this delta.
+    pub sample_ns: u64,
+    /// Horizontal movement in display points since the previous sample.
+    pub dx_px: f32,
+    /// Vertical movement in display points since the previous sample.
+    pub dy_px: f32,
+}
+
+impl PointerSample {
+    /// Builds a sample.
+    pub const fn new(sample_ns: u64, dx_px: f32, dy_px: f32) -> Self {
+        Self {
+            sample_ns,
+            dx_px,
+            dy_px,
+        }
+    }
+
+    /// Whether the deltas can be applied to a camera.
+    pub fn is_valid(&self) -> bool {
+        self.dx_px.is_finite() && self.dy_px.is_finite()
+    }
 }
 
 /// Camera is always at the view origin; instance transforms are already
@@ -180,6 +217,16 @@ pub trait ViewBackend {
     fn drain_input(&mut self) -> Vec<InputEvent> {
         Vec::new()
     }
+
+    /// Latest pointer delta the device has produced, or `None` without a pointer.
+    ///
+    /// Unlike [`ViewBackend::drain_input`] this is a snapshot, not a queue:
+    /// repeated calls may return the same sample, so callers must de-duplicate
+    /// on [`PointerSample::sample_ns`]. Reading it late is the whole point — it
+    /// is what lets the camera be sampled after the world tick.
+    fn latest_pointer(&self) -> Option<PointerSample> {
+        None
+    }
 }
 
 /// Linear interpolation. Kept in the contract so the engine golden case and a
@@ -283,6 +330,26 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first.hits.len(), 1);
         assert_eq!(first.hits[0].id, 11);
+    }
+
+    #[test]
+    fn pointer_sample_validates_and_defaults_to_none() {
+        struct NoPointer;
+        impl ViewBackend for NoPointer {
+            fn submit(&mut self, frame: &SceneFrame) -> Result<FrameOutput, ViewError> {
+                Ok(FrameOutput {
+                    frame_id: frame.frame_id,
+                    width: 1,
+                    height: 1,
+                    pixels_hash: 0,
+                    hits: Vec::new(),
+                })
+            }
+        }
+
+        assert!(NoPointer.latest_pointer().is_none());
+        assert!(PointerSample::new(1, 0.5, -0.5).is_valid());
+        assert!(!PointerSample::new(1, f32::NAN, 0.0).is_valid());
     }
 
     #[test]
