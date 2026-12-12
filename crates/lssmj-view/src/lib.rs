@@ -4,20 +4,28 @@
 //! depend on `trit-engine`; engine code adapts its authoritative snapshot
 //! into these types.
 //!
-//! Version: `view-api/1`.
+//! Version: `view-api/2`.
 //!
 //! v1 adds the formal shape slot: [`InstanceView::shape`] carries an exact
 //! axis-aligned box or vertical capsule in metres. `None` keeps the old
 //! asset/envelope path, so a producer that does not know a body's shape can
 //! still emit a frame. This replaces the quantized `flags` hint as the
 //! authoritative description; the hint remains readable for compatibility.
+//!
+//! v2 adds [`InstanceView::rotation`] and [`InstanceView::prev_rotation`]:
+//! optional local-to-world unit quaternions `[x, y, z, w]`. They describe the
+//! orientation of a rotationally symmetric shape (the engine currently emits
+//! them only for spheres, where the collider does not change with the spin).
+//! A box or capsule with a non-identity rotation would need an oriented
+//! collider, which this contract does not claim to provide; producers that do
+//! not have one must leave the fields `None`.
 
 #![forbid(unsafe_code)]
 
 use std::error::Error;
 use std::fmt;
 
-pub const VIEW_API_VERSION: &str = "view-api/1";
+pub const VIEW_API_VERSION: &str = "view-api/2";
 
 macro_rules! id_type {
     ($name:ident, $prefix:literal) => {
@@ -147,6 +155,16 @@ pub struct InstanceView {
     pub asset: AssetId,
     pub transform_m: [f32; 3],
     pub prev_transform_m: Option<[f32; 3]>,
+    /// Optional local-to-world orientation, unit quaternion `[x, y, z, w]`.
+    ///
+    /// `None` means identity. The engine emits it only for a sphere, whose
+    /// collider is unchanged by rotation; a renderer may use it for surface
+    /// markings. A box or capsule must stay `None` until an oriented collider
+    /// exists.
+    pub rotation: Option<[f32; 4]>,
+    /// Previous tick's orientation, for interpolation. `None` means "same as
+    /// `rotation`" (or identity when both are `None`).
+    pub prev_rotation: Option<[f32; 4]>,
     /// Exact shape, or `None` for the legacy asset/envelope path.
     pub shape: Option<ShapeView>,
     pub flags: u32,
@@ -202,6 +220,18 @@ impl SceneFrame {
             {
                 return Err(ViewError::InvalidNumber("instance.prev_transform_m"));
             }
+            for rotation in [instance.rotation, instance.prev_rotation]
+                .into_iter()
+                .flatten()
+            {
+                if !rotation.iter().all(|value| value.is_finite()) {
+                    return Err(ViewError::InvalidNumber("instance.rotation"));
+                }
+                let norm_sq: f32 = rotation.iter().map(|value| value * value).sum();
+                if (norm_sq - 1.0).abs() > 1e-3 {
+                    return Err(ViewError::InvalidRotation("instance.rotation"));
+                }
+            }
             if let Some(shape) = instance.shape
                 && !shape.is_valid()
             {
@@ -236,6 +266,7 @@ pub struct FrameOutput {
 pub enum ViewError {
     InvalidAlpha(f32),
     InvalidNumber(&'static str),
+    InvalidRotation(&'static str),
     InvalidShape(&'static str),
     Backend(String),
 }
@@ -245,6 +276,7 @@ impl fmt::Display for ViewError {
         match self {
             Self::InvalidAlpha(alpha) => write!(f, "invalid alpha: {alpha}"),
             Self::InvalidNumber(field) => write!(f, "non-finite number: {field}"),
+            Self::InvalidRotation(field) => write!(f, "rotation is not a unit quaternion: {field}"),
             Self::InvalidShape(field) => write!(f, "invalid shape: {field}"),
             Self::Backend(message) => write!(f, "view backend: {message}"),
         }
@@ -285,6 +317,32 @@ pub fn interpolate(instance: &InstanceView, alpha: f32) -> [f32; 3] {
     }
 }
 
+/// Normalised linear interpolation of the instance's optional rotation.
+///
+/// Kept in the contract so the engine golden case and a real backend use the
+/// same short-arc blend. `None` stays `None`; a single sample is used as-is.
+pub fn interpolate_rotation(instance: &InstanceView, alpha: f32) -> Option<[f32; 4]> {
+    let current = instance.rotation?;
+    let Some(previous) = instance.prev_rotation else {
+        return Some(current);
+    };
+    let dot: f32 = (0..4).map(|i| previous[i] * current[i]).sum();
+    let sign = if dot < 0.0 { -1.0 } else { 1.0 };
+    let mut blended = [0.0f32; 4];
+    for (slot, i) in blended.iter_mut().zip(0..4) {
+        *slot = previous[i] + (current[i] * sign - previous[i]) * alpha;
+    }
+    let norm_sq: f32 = blended.iter().map(|value| value * value).sum();
+    if norm_sq <= f32::EPSILON {
+        return Some(current);
+    }
+    let inv = norm_sq.sqrt().recip();
+    for value in &mut blended {
+        *value *= inv;
+    }
+    Some(blended)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +353,8 @@ mod tests {
             asset: AssetId::new(7),
             transform_m: [1.0, 2.0, 3.0],
             prev_transform_m: prev,
+            rotation: None,
+            prev_rotation: None,
             shape: None,
             flags: 0b101,
         }
@@ -331,6 +391,61 @@ mod tests {
         assert_eq!(interpolate(&view, 0.5), [0.5, 1.0, 1.5]);
         assert_eq!(interpolate(&view, 0.0), [0.0, 0.0, 0.0]);
         assert_eq!(interpolate(&view, 1.0), [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn rotation_interpolates_on_the_short_arc() {
+        let mut view = instance(None);
+        view.rotation = Some([0.0, 0.0, 0.707_106_77, 0.707_106_77]);
+        view.prev_rotation = Some([0.0, 0.0, 0.0, 1.0]);
+        let halfway = interpolate_rotation(&view, 0.5).expect("rotation");
+        assert!((halfway[2] - 0.382_683_43).abs() < 1e-5, "{halfway:?}");
+        assert!((halfway[3] - 0.923_879_5).abs() < 1e-5, "{halfway:?}");
+        assert_quat_unit(halfway);
+
+        view.prev_rotation = Some([0.0, 0.0, 0.0, 1.0]);
+        view.rotation = Some([0.0, 0.0, -0.707_106_77, -0.707_106_77]);
+        let short = interpolate_rotation(&view, 0.5).expect("rotation");
+        assert!((short[2] - 0.382_683_43).abs() < 1e-5, "{short:?}");
+        assert!((short[3] - 0.923_879_5).abs() < 1e-5, "{short:?}");
+        assert_quat_unit(short);
+    }
+
+    #[test]
+    fn missing_rotation_stays_missing() {
+        let mut view = instance(None);
+        assert_eq!(interpolate_rotation(&view, 0.5), None);
+        view.rotation = Some([0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(interpolate_rotation(&view, 0.5), Some([0.0, 0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn validate_rejects_a_non_unit_rotation() {
+        let mut bad = frame(0.5);
+        bad.snapshot.instances[0].rotation = Some([0.0, 0.0, 0.0, 2.0]);
+        assert!(matches!(
+            bad.validate(),
+            Err(ViewError::InvalidRotation("instance.rotation"))
+        ));
+
+        bad.snapshot.instances[0].rotation = Some([0.0, 0.0, 0.0, 1.0]);
+        bad.snapshot.instances[0].prev_rotation = Some([0.0, 0.0, 0.0, f32::NAN]);
+        assert!(matches!(
+            bad.validate(),
+            Err(ViewError::InvalidNumber("instance.rotation"))
+        ));
+
+        bad.snapshot.instances[0].rotation = Some([0.0, 0.0, 0.0, 0.0]);
+        bad.snapshot.instances[0].prev_rotation = Some([0.0, 0.0, 0.0, 1.0]);
+        assert!(matches!(
+            bad.validate(),
+            Err(ViewError::InvalidRotation("instance.rotation"))
+        ));
+    }
+
+    fn assert_quat_unit(q: [f32; 4]) {
+        let norm_sq: f32 = q.iter().map(|value| value * value).sum();
+        assert!((norm_sq - 1.0).abs() < 1e-5, "{q:?}");
     }
 
     #[test]
@@ -433,6 +548,6 @@ mod tests {
         assert_eq!(FrameId::new(7).to_string(), "frame:7");
         assert_eq!(EntityId::new(8).to_string(), "entity:8");
         assert_eq!(AssetId::new(9).to_string(), "asset:9");
-        assert_eq!(VIEW_API_VERSION, "view-api/1");
+        assert_eq!(VIEW_API_VERSION, "view-api/2");
     }
 }
