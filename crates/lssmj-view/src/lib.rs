@@ -4,18 +4,20 @@
 //! depend on `trit-engine`; engine code adapts its authoritative snapshot
 //! into these types.
 //!
-//! Version: `view-api/0`.
+//! Version: `view-api/1`.
 //!
-//! Additive since the v0.1.0 release: [`PointerSample`] and
-//! [`ViewBackend::latest_pointer`]. Both are optional — a backend that does not
-//! implement them behaves exactly as before.
+//! v1 adds the formal shape slot: [`InstanceView::shape`] carries an exact
+//! axis-aligned box or vertical capsule in metres. `None` keeps the old
+//! asset/envelope path, so a producer that does not know a body's shape can
+//! still emit a frame. This replaces the quantized `flags` hint as the
+//! authoritative description; the hint remains readable for compatibility.
 
 #![forbid(unsafe_code)]
 
 use std::error::Error;
 use std::fmt;
 
-pub const VIEW_API_VERSION: &str = "view-api/0";
+pub const VIEW_API_VERSION: &str = "view-api/1";
 
 macro_rules! id_type {
     ($name:ident, $prefix:literal) => {
@@ -107,12 +109,46 @@ pub struct CameraState {
     pub far_m: f32,
 }
 
+/// Exact visible shape of an instance, in metres on the instance's local axes.
+///
+/// Both variants are axis-aligned: a box is described by its half extents and a
+/// capsule by its radius plus the half-height of the segment between the two
+/// end caps. The capsule is vertical (its segment runs along local +Y), matching
+/// the engine's only capsule orientation. Transform remains the centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShapeView {
+    /// Axis-aligned box half extents, metres.
+    Box { half_m: [f32; 3] },
+    /// Vertical capsule: radius and half-height of the segment, metres.
+    Capsule { radius_m: f32, half_height_m: f32 },
+}
+
+impl ShapeView {
+    /// Whether every dimension is finite and physically usable.
+    pub fn is_valid(&self) -> bool {
+        match self {
+            Self::Box { half_m } => half_m.iter().all(|half| half.is_finite() && *half > 0.0),
+            Self::Capsule {
+                radius_m,
+                half_height_m,
+            } => {
+                radius_m.is_finite()
+                    && *radius_m > 0.0
+                    && half_height_m.is_finite()
+                    && *half_height_m >= 0.0
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InstanceView {
     pub id: EntityId,
     pub asset: AssetId,
     pub transform_m: [f32; 3],
     pub prev_transform_m: Option<[f32; 3]>,
+    /// Exact shape, or `None` for the legacy asset/envelope path.
+    pub shape: Option<ShapeView>,
     pub flags: u32,
 }
 
@@ -166,6 +202,11 @@ impl SceneFrame {
             {
                 return Err(ViewError::InvalidNumber("instance.prev_transform_m"));
             }
+            if let Some(shape) = instance.shape
+                && !shape.is_valid()
+            {
+                return Err(ViewError::InvalidShape("instance.shape"));
+            }
         }
         for item in &self.ui {
             if !item.rect.iter().all(|value| value.is_finite()) {
@@ -195,6 +236,7 @@ pub struct FrameOutput {
 pub enum ViewError {
     InvalidAlpha(f32),
     InvalidNumber(&'static str),
+    InvalidShape(&'static str),
     Backend(String),
 }
 
@@ -203,6 +245,7 @@ impl fmt::Display for ViewError {
         match self {
             Self::InvalidAlpha(alpha) => write!(f, "invalid alpha: {alpha}"),
             Self::InvalidNumber(field) => write!(f, "non-finite number: {field}"),
+            Self::InvalidShape(field) => write!(f, "invalid shape: {field}"),
             Self::Backend(message) => write!(f, "view backend: {message}"),
         }
     }
@@ -252,6 +295,7 @@ mod tests {
             asset: AssetId::new(7),
             transform_m: [1.0, 2.0, 3.0],
             prev_transform_m: prev,
+            shape: None,
             flags: 0b101,
         }
     }
@@ -353,10 +397,42 @@ mod tests {
     }
 
     #[test]
+    fn shape_slot_carries_exact_dimensions_and_validates_them() {
+        let mut scene = frame(0.5);
+        scene.snapshot.instances[0].shape = Some(ShapeView::Box {
+            half_m: [20_000.0, 1.0, 1.0],
+        });
+        assert!(scene.validate().is_ok());
+
+        scene.snapshot.instances[0].shape = Some(ShapeView::Capsule {
+            radius_m: 4.0,
+            half_height_m: 12.0,
+        });
+        assert!(scene.validate().is_ok());
+
+        scene.snapshot.instances[0].shape = Some(ShapeView::Box {
+            half_m: [1.0, 0.0, 1.0],
+        });
+        assert!(matches!(
+            scene.validate(),
+            Err(ViewError::InvalidShape("instance.shape"))
+        ));
+
+        scene.snapshot.instances[0].shape = Some(ShapeView::Capsule {
+            radius_m: f32::NAN,
+            half_height_m: 0.0,
+        });
+        assert!(matches!(
+            scene.validate(),
+            Err(ViewError::InvalidShape("instance.shape"))
+        ));
+    }
+
+    #[test]
     fn ids_and_version_are_stable() {
         assert_eq!(FrameId::new(7).to_string(), "frame:7");
         assert_eq!(EntityId::new(8).to_string(), "entity:8");
         assert_eq!(AssetId::new(9).to_string(), "asset:9");
-        assert_eq!(VIEW_API_VERSION, "view-api/0");
+        assert_eq!(VIEW_API_VERSION, "view-api/1");
     }
 }
