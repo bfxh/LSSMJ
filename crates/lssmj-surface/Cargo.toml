@@ -1,0 +1,16 @@
+[package]
+name = "lssmj-surface"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "D-03 display-surface backend: wgpu 30 surface / swapchain / resize / present"
+
+[dependencies]
+lssmj-view = { path = "../lssmj-view" }
+lssmj-view-cpu = { path = "../lssmj-view-cpu" }
+wgpu = "30.0.0"
+pollster = "1.0"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+winit = "0.30"
