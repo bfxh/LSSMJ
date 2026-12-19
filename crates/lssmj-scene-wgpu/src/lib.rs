@@ -284,6 +284,11 @@ pub struct SceneWgpuBackend {
     glass_packed: Vec<lssmj_glass::PackedGlassSurface>,
     glass_hash: u64,
     ui_image_renderer: overlay::UiImageRenderer,
+    backdrop_image_renderer: overlay::UiImageRenderer,
+    backdrop_images: Vec<UiImage>,
+    backdrop_layers: Vec<overlay::GpuUiImage>,
+    backdrop_dirty: bool,
+    backdrop_hash: u64,
     ui_images: Vec<UiImage>,
     ui_image_layers: Vec<overlay::GpuUiImage>,
     ui_images_dirty: bool,
@@ -378,6 +383,8 @@ impl SceneWgpuBackend {
         let post_targets = post.build_targets(&device, &queue, width, height);
         let glass_renderer = glass::GlassRenderer::new(&device, format, hdr_format);
         let ui_image_renderer = overlay::UiImageRenderer::new(&device, format);
+        let backdrop_image_renderer =
+            overlay::UiImageRenderer::new(&device, glass::GLASS_BACKDROP_FORMAT);
         let camera_world_mm = [0i64; 3];
         let camera_world_m = geometry::camera_world_m_from_mm(camera_world_mm);
 
@@ -398,6 +405,11 @@ impl SceneWgpuBackend {
             glass_packed: Vec::new(),
             glass_hash: 0,
             ui_image_renderer,
+            backdrop_image_renderer,
+            backdrop_images: Vec::new(),
+            backdrop_layers: Vec::new(),
+            backdrop_dirty: false,
+            backdrop_hash: 0,
             ui_images: Vec::new(),
             ui_image_layers: Vec::new(),
             ui_images_dirty: false,
@@ -453,6 +465,9 @@ impl SceneWgpuBackend {
         }
         if !self.ui_foreground_images.is_empty() {
             self.ui_foreground_dirty = true;
+        }
+        if !self.backdrop_images.is_empty() {
+            self.backdrop_dirty = true;
         }
         // Regenerate the procedural environment cubemaps from the current
         // settings on resize (deterministic; keeps the environment bind group
@@ -661,6 +676,45 @@ impl SceneWgpuBackend {
         self.ui_foreground_images.len()
     }
 
+    /// Replaces the backdrop image list drawn **before** the glass pass.
+    ///
+    /// Backdrop images are composited into the offscreen backdrop target right
+    /// after the 3D scene and before the blur pyramid is built, so Liquid Glass
+    /// panels genuinely refract, blur and tint this content. Images use the
+    /// same validation and digest cache as [`SceneWgpuBackend::set_ui_images`]
+    /// and render with the backdrop's sRGB format. They are only drawn on
+    /// frames that carry glass panels.
+    pub fn set_backdrop_images(&mut self, images: Vec<UiImage>) {
+        if images.is_empty() {
+            self.clear_backdrop_images();
+            return;
+        }
+        let digest = overlay::ui_images_digest(&images);
+        if !self.backdrop_dirty && self.backdrop_hash == digest {
+            return;
+        }
+        self.backdrop_images = images;
+        self.backdrop_hash = digest;
+        self.backdrop_dirty = true;
+    }
+
+    /// Drops all backdrop images; the backdrop target then contains only the
+    /// rendered 3D scene.
+    pub fn clear_backdrop_images(&mut self) {
+        if self.backdrop_images.is_empty() && self.backdrop_layers.is_empty() {
+            return;
+        }
+        self.backdrop_images.clear();
+        self.backdrop_layers.clear();
+        self.backdrop_hash = 0;
+        self.backdrop_dirty = false;
+    }
+
+    /// Number of backdrop images stored for the next `submit`.
+    pub fn backdrop_image_count(&self) -> usize {
+        self.backdrop_images.len()
+    }
+
     fn ensure_ui_images(&mut self) {
         let (width, height) = (self.config.width, self.config.height);
         if self.ui_images_dirty {
@@ -682,6 +736,16 @@ impl SceneWgpuBackend {
                 &self.ui_foreground_images,
             );
             self.ui_foreground_dirty = false;
+        }
+        if self.backdrop_dirty {
+            self.backdrop_layers = self.backdrop_image_renderer.build_layers(
+                &self.device,
+                &self.queue,
+                width,
+                height,
+                &self.backdrop_images,
+            );
+            self.backdrop_dirty = false;
         }
     }
 
@@ -1180,6 +1244,13 @@ impl ViewBackend for SceneWgpuBackend {
                 target_view: frame_target_view,
             },
         );
+        if glass_active && !self.backdrop_layers.is_empty() {
+            self.backdrop_image_renderer.record(
+                &mut encoder,
+                &self.backdrop_layers,
+                frame_target_view,
+            );
+        }
         if glass_active && let Some(glass_targets) = self.glass_targets.as_ref() {
             glass::record_glass_passes(
                 &mut encoder,
@@ -1299,6 +1370,10 @@ impl ViewBackend for SceneWgpuBackend {
         if glass_active {
             pixels_hash =
                 pixels_hash.wrapping_mul(0x0000_0100_0000_01b3) ^ self.glass_hash.rotate_left(17);
+            if !self.backdrop_layers.is_empty() {
+                pixels_hash = pixels_hash.wrapping_mul(0x0000_0100_0000_01b3)
+                    ^ self.backdrop_hash.rotate_left(29);
+            }
         }
         if !overlay_ui.is_empty() || !overlay_glyphs.is_empty() {
             let mut mix = 0xcbf2_9ce4_8422_2325u64;

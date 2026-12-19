@@ -345,8 +345,8 @@ mod tests {
     #[test]
     fn overlay_digest_changes_with_pixels_rect_and_radius() {
         let base = image();
-        let digest = ui_images_digest(&[base.clone()]);
-        assert_eq!(digest, ui_images_digest(&[base.clone()]));
+        let digest = ui_images_digest(std::slice::from_ref(&base));
+        assert_eq!(digest, ui_images_digest(std::slice::from_ref(&base)));
         let mut moved = base.clone();
         moved.rect_px[0] += 1.0;
         assert_ne!(digest, ui_images_digest(&[moved]));

@@ -942,6 +942,7 @@ impl Mat4 {
 
     /// General 4x4 inverse by Gauss-Jordan elimination with partial pivoting.
     /// Returns `None` when the matrix is singular or produces non-finite values.
+    #[allow(clippy::needless_range_loop)]
     pub(crate) fn inverse(&self) -> Option<Self> {
         let mut augmented = [[0.0f64; 8]; 4];
         for row in 0..4 {
@@ -4400,8 +4401,8 @@ mod tests {
         let cam_yaw = camera_full(45.0, 15.0, 75.0, 0.2, 60.0);
         let csm_yaw = csm_data(&cam_yaw, 1.0, [-5.0, 3.0, 9.0]);
         let (_, _, forward) = camera_basis(&cam_yaw);
-        for axis in 0..3 {
-            assert!((csm_yaw.camera_forward[axis] - forward[axis]).abs() < 1e-6);
+        for (actual, expected) in csm_yaw.camera_forward.iter().zip(forward.iter()) {
+            assert!((actual - expected).abs() < 1e-6);
         }
         assert_eq!(csm_yaw.splits.shadow_distance, 60.0);
     }
