@@ -1,0 +1,16 @@
+[package]
+name = "lssmj-assets"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+description = "LSSMJ 资产管线：PNG→RGBA8 纹理、PBR 材质（法线贴图/不透明度/IBL 缩放）、有界模型库与 glTF 2.0/GLB 网格（含切线）/骨骼动画导入"
+
+[dependencies]
+gltf = { version = "1.4.1", default-features = false, features = ["names"] }
+png = "0.18.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+png = "0.18.1"

@@ -1,0 +1,9 @@
+[package]
+name = "lssmj-glass"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+description = "CPU-side Liquid Glass surface model for LSSMJ: decomposed effect stack (blur, lens, tint, rim, shadow, surface detail), presets, accessibility/quality overrides and packed per-surface data for the wgpu glass pass"
+
+[dependencies]

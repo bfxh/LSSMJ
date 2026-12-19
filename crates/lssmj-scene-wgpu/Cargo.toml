@@ -1,0 +1,16 @@
+[package]
+name = "lssmj-scene-wgpu"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+description = "Small-scene wgpu renderer for LSSMJ: instanced PBR boxes and GPU-skinned models (lssmj-assets) with normal mapping and procedural IBL, sorted transparency, blended 3-cascade CSM shadows, HDR post-processing (SSAO, TAA, bloom, DOF, exposure, vignette, grain, ACES composite), and a 2D HUD overlay with a textured R8 glyph atlas layer"
+
+[dependencies]
+lssmj-view = { path = "../lssmj-view" }
+lssmj-ui = { path = "../lssmj-ui" }
+lssmj-assets = { path = "../lssmj-assets" }
+lssmj-glass = { path = "../lssmj-glass" }
+wgpu = "30.0.2"
+pollster = "1.0"
+bytemuck = { version = "1", features = ["derive"] }
