@@ -10,7 +10,13 @@
 //!   [`UiCanvas::pop_clip`], [`UiCanvas::current_clip`]); it also offers
 //!   space-preferred wrapped text ([`UiCanvas::text_wrapped`],
 //!   [`UiCanvas::text_wrapped_size`]) and styled rich text
-//!   ([`UiCanvas::rich_text`]).
+//!   ([`UiCanvas::rich_text`]). Rounded/capsule shapes, circles and soft
+//!   shadows are tessellated on the CPU ([`UiCanvas::rounded_rect`],
+//!   [`UiCanvas::rounded_rect_gradient`], [`UiCanvas::rounded_rect_quad`],
+//!   [`UiCanvas::rounded_outline`], [`UiCanvas::rounded_outline_gradient`],
+//!   [`UiCanvas::circle`], [`UiCanvas::circle_gradient`],
+//!   [`UiCanvas::rounded_shadow`], [`UiCanvas::triangle`]), sharing the same
+//!   clip stack and 1-pixel alpha-feathered edges.
 //! * [`unicode`]: Unicode text on top of the same canvas. [`FontFace`] wraps
 //!   caller-supplied font bytes (shaping with `rustybuzz`, rasterization with
 //!   `fontdue` into an R8 coverage atlas page); [`FontFamily`] adds fallback
@@ -61,6 +67,7 @@
 
 mod input;
 mod layout;
+mod shape;
 mod text;
 mod theme;
 mod ui;

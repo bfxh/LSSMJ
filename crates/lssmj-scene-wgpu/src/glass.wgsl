@@ -156,6 +156,21 @@ fn glass_sdf(p: vec2<f32>, b: vec2<f32>, r: f32, squircle: f32) -> f32 {
     return mix(d_round, sdf_squircle(p, b), clamp(squircle, 0.0, 1.0));
 }
 
+// Outward normal of a rounded-box edge. Finite-difference SDF gradients are
+// unreliable in the interior (the field is flat and its squircle
+// approximation has creases); this analytic direction is smooth and
+// NaN-free everywhere, which keeps bevel refraction and rim highlights clean.
+fn glass_normal(p: vec2<f32>, b: vec2<f32>, r: f32) -> vec2<f32> {
+    let rr = clamp(r, 0.0, min(b.x, b.y));
+    let core = max(b - vec2<f32>(rr), vec2<f32>(0.0));
+    let q = p - clamp(p, -core, core);
+    let len = length(q);
+    if (len > 0.05) {
+        return q / len;
+    }
+    return vec2<f32>(0.0, -1.0);
+}
+
 fn sample_level(uv: vec2<f32>, level: i32) -> vec3<f32> {
     if (level <= 0) {
         return textureSampleLevel(backdrop_texture, glass_sampler, uv, 0.0).rgb;
@@ -286,14 +301,7 @@ fn fs_glass(in: GlassVarying) -> @location(0) vec4<f32> {
     let d = glass_sdf(p, half, radius, squircle);
     let body_coverage = 1.0 - smoothstep(-0.75, 0.5, d);
 
-    // Outward SDF normal (finite differences; ~0 at the panel centre).
-    let e = 1.0;
-    let gx = glass_sdf(p + vec2<f32>(e, 0.0), half, radius, squircle)
-        - glass_sdf(p - vec2<f32>(e, 0.0), half, radius, squircle);
-    let gy = glass_sdf(p + vec2<f32>(0.0, e), half, radius, squircle)
-        - glass_sdf(p - vec2<f32>(0.0, e), half, radius, squircle);
-    let g = vec2<f32>(gx, gy);
-    let n = g / max(length(g), 1e-5);
+    let n = glass_normal(p, half, radius);
 
     let inside_px = max(-d, 0.0);
     let uv = pixel * vec2<f32>(vp.z, vp.w);
@@ -313,7 +321,9 @@ fn fs_glass(in: GlassVarying) -> @location(0) vec4<f32> {
         let falloff = max(in.lens2.x, 0.5);
         let lens_on_f = select(0.0, 1.0, lens_on);
         let ior_scale = max(in.lens.z - 1.0, 0.0);
-        let bend_px = in.lens.x * 0.32 * in.lens.y * ior_scale
+        // Liquid lens: stronger curvature near the bevel bends the backdrop
+        // inward like a real thick-glass edge, wider than the rim line.
+        let bend_px = in.lens.x * 0.40 * in.lens.y * ior_scale
             * pow(edge_t, falloff) * lens_on_f;
         let shift = -n * bend_px;
         let disp_px = in.lens.w * lens_on_f
@@ -342,15 +352,24 @@ fn fs_glass(in: GlassVarying) -> @location(0) vec4<f32> {
         // cool inner luminescence near the bevel keep the glass alive even
         // over dark backdrops.
         let sweep_pos = lx * 0.66 + ly * 0.76 + 0.16;
-        let sweep = exp(-sweep_pos * sweep_pos * 8.0);
+        let sweep = exp(-sweep_pos * sweep_pos * 7.0);
         let sweep_tint = mix(
             vec3<f32>(0.28, 0.56, 1.0),
-            vec3<f32>(0.72, 0.50, 1.0),
+            vec3<f32>(0.74, 0.50, 1.0),
             clamp(lx * 0.5 + 0.5, 0.0, 1.0),
         );
-        bg += sweep_tint * sweep * (0.050 + 0.030 * high_f) * opacity;
+        bg += sweep_tint * sweep * (0.052 + 0.028 * high_f) * opacity;
+        // Broad upper-left reflection field: a clear, luminous glass face
+        // instead of a flat smoked slab.
+        let upper_field = (1.0 - smoothstep(-0.95, 0.10, ly))
+            * (0.55 + 0.45 * (1.0 - smoothstep(-0.85, 0.85, lx)));
+        bg += vec3<f32>(0.55, 0.74, 1.0) * upper_field * 0.042 * opacity;
+        // Lower caustic: light exiting through the bottom bevel.
+        let lower_caustic = smoothstep(0.30, 0.99, ly)
+            * exp(-inside_px / max(in.lens.x * 0.55, 5.0));
+        bg += vec3<f32>(0.24, 0.50, 0.95) * lower_caustic * 0.050 * opacity;
         let inner_glow_band = exp(-inside_px / max(in.lens.x * 0.42, 3.0));
-        bg += vec3<f32>(0.20, 0.36, 0.70) * inner_glow_band * 0.050 * opacity;
+        bg += vec3<f32>(0.20, 0.38, 0.78) * inner_glow_band * 0.055 * opacity;
         if (high_contrast) {
             let grey = luminance(bg);
             bg = mix(bg, vec3<f32>(grey * 0.6), 0.22);
@@ -369,21 +388,30 @@ fn fs_glass(in: GlassVarying) -> @location(0) vec4<f32> {
         let ndl = dot(n, ldir);
         let facing = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
         let spec = pow(max(ndl, 0.0), max(in.rim.w, 0.2));
-        let rim_profile = band * mix(0.3, 1.0, facing) * (0.45 + 0.55 * spec);
+        let hot = pow(max(ndl, 0.0), 14.0);
+        let rim_profile = band * mix(0.16, 1.0, facing) * (0.34 + 0.66 * spec);
         let top = band * smoothstep(0.25, 0.9, -n.y) * in.lens2.w;
         let glow_w = max(in.lens.x * 0.5, 2.0);
-        let glow = exp(-inside_px / glow_w) * in.rim_color.w * 0.35;
-        let total = (rim_profile + top * 0.9 + glow) * in.rim.y;
+        let glow = exp(-inside_px / glow_w) * in.rim_color.w * 0.42;
+        let total = (rim_profile + top * 1.05 + glow + hot * 0.45) * in.rim.y;
         let irid = mix(
-            vec3<f32>(0.55, 0.80, 1.0),
-            vec3<f32>(0.88, 0.66, 1.0),
+            vec3<f32>(0.52, 0.80, 1.0),
+            vec3<f32>(0.90, 0.64, 1.0),
             clamp(n.x * 0.5 + 0.5, 0.0, 1.0),
         );
-        let rim_rgb = mix(in.rim_color.rgb, irid, 0.42);
-        let arc = exp(-pow((ly + 0.60 + lx * 0.15) / 0.13, 2.0))
-            * (1.0 - smoothstep(0.30, 0.95, abs(lx)));
+        let rim_rgb = mix(in.rim_color.rgb, irid, 0.52);
+        // Note: WGSL pow(x, 2.0) is undefined for negative x; square by
+        // multiplication so these highlights never produce NaNs.
+        let arc_t = (ly + 0.62 + lx * 0.15) / 0.12;
+        let arc = exp(-arc_t * arc_t)
+            * (1.0 - smoothstep(0.28, 0.95, abs(lx)));
+        // A second smaller glint on the upper-left corner, like a light
+        // catching a curved liquid edge.
+        let glint_x = (lx + 0.72) / 0.16;
+        let glint_y = (ly + 0.72) / 0.16;
+        let corner_glint = exp(-(glint_x * glint_x + glint_y * glint_y));
         rim_premul = rim_rgb * total * body_coverage
-            + in.rim_color.rgb * arc * 0.12 * in.rim.y * body_coverage;
+            + in.rim_color.rgb * (arc * 0.16 + corner_glint * 0.12) * in.rim.y * body_coverage;
     }
 
     let shadow_a = shadow_alpha(p, half, radius, squircle, in.shadow, in.shadow2);
