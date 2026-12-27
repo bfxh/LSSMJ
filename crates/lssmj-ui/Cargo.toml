@@ -2,7 +2,7 @@
 name = "lssmj-ui"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.101"
 publish = false
 description = "Immediate-mode HUD canvas plus a small game UI toolkit (theme, layout, widgets, focus, input routing) on an 8x8 bitmap font, with Unicode shaping and an R8 glyph atlas layer"
 

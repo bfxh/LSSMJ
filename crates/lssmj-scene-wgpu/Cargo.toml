@@ -2,7 +2,7 @@
 name = "lssmj-scene-wgpu"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.101"
 publish = false
 description = "Small-scene wgpu renderer for LSSMJ: instanced PBR boxes and GPU-skinned models (lssmj-assets) with normal mapping and procedural IBL, sorted transparency, blended 3-cascade CSM shadows, HDR post-processing (SSAO, TAA, bloom, DOF, exposure, vignette, grain, ACES composite), and a 2D HUD overlay with a textured R8 glyph atlas layer"
 
