@@ -55,6 +55,7 @@ pub fn try_headless_device_sized(need_bytes: u64) -> Result<Headless, String> {
             label: Some("conv-core-headless"),
             required_features: feats,
             required_limits: limits,
+            default_queue: Default::default(),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             trace: wgpu::Trace::Off,
