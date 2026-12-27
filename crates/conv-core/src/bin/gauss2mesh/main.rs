@@ -18,7 +18,6 @@ use conv_core::gauss::voxel::{
     sparse_density::SparseDensity, sparse_surfel::SparseSurfel, surface_blocks::SurfaceBlocks,
     tri_sign_field, voxelize, voxelize_gpu_with,
 };
-use trit_core::signfield::{extract_surface, extract_surface_mixed};
 use conv_core::gauss::{
     Aabb, Gaussian, PruneOptions, add_floaters, blob_sphere_gaussians, bounds_of, median_flatness,
     prune, sphere_gaussians, torus_gaussians,
@@ -32,6 +31,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Instant;
+use trit_core::signfield::{extract_surface, extract_surface_mixed};
 
 static GPU_CACHE: OnceLock<Headless> = OnceLock::new();
 
@@ -555,8 +555,8 @@ fn build_tjunction(
     };
     let mut grid: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
     for (qi, q) in quads.iter().enumerate() {
-        for c in 0..4 {
-            grid.entry(key(q[c])).or_default().push(qi * 4 + c);
+        for (c, &corner) in q.iter().enumerate() {
+            grid.entry(key(corner)).or_default().push(qi * 4 + c);
         }
     }
 
@@ -588,16 +588,11 @@ fn build_tjunction(
                                     continue;
                                 }
                                 let ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
-                                let t =
-                                    (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / len2;
+                                let t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / len2;
                                 if t <= 0.02 || t >= 0.98 {
                                     continue;
                                 }
-                                let proj = [
-                                    a[0] + ab[0] * t,
-                                    a[1] + ab[1] * t,
-                                    a[2] + ab[2] * t,
-                                ];
+                                let proj = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
                                 let d2 = (p[0] - proj[0]).powi(2)
                                     + (p[1] - proj[1]).powi(2)
                                     + (p[2] - proj[2]).powi(2);
@@ -693,9 +688,7 @@ fn delaunay2d(pts: &[[f32; 2]]) -> Vec<[u32; 3]> {
         det > 0.0
     }
 
-    let mut tris: Vec<[u32; 3]> = vec![
-        [n as u32, n as u32 + 1, n as u32 + 2],
-    ];
+    let mut tris: Vec<[u32; 3]> = vec![[n as u32, n as u32 + 1, n as u32 + 2]];
     for i in 0..n {
         let p = verts[i];
         let bad: Vec<usize> = tris
@@ -815,7 +808,8 @@ fn build_remesh(
                                 continue;
                             }
                             let q = pos[j];
-                            let d = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)
+                            let d = (p[0] - q[0]).powi(2)
+                                + (p[1] - q[1]).powi(2)
                                 + (p[2] - q[2]).powi(2);
                             if d.sqrt() < best {
                                 best = d.sqrt();
@@ -869,13 +863,13 @@ fn build_remesh(
                                 continue;
                             }
                             let q = pos[j];
-                            let d2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)
+                            let d2 = (p[0] - q[0]).powi(2)
+                                + (p[1] - q[1]).powi(2)
                                 + (p[2] - q[2]).powi(2);
                             if d2 <= r2 {
                                 // 法线判据：只收法线相近的邻点，曲率大处不跨面连接。
                                 let nj = nrm[j];
-                                let ndot =
-                                    ni[0] * nj[0] + ni[1] * nj[1] + ni[2] * nj[2];
+                                let ndot = ni[0] * nj[0] + ni[1] * nj[1] + ni[2] * nj[2];
                                 if ndot >= cos_min {
                                     local.push(j);
                                 }
@@ -979,6 +973,7 @@ fn build_remesh(
     (pos, nrm, indices)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn surfel_patches(
     gaussians: &[Gaussian],
     patch_scale: f32,
@@ -992,11 +987,7 @@ fn surfel_patches(
     cap_min_loop: usize,
 ) -> (Mesh, f32, usize) {
     let (positions, normals, mut indices) = if remesh {
-        build_remesh(
-            gaussians,
-            remesh_radius,
-            weld_angle.to_radians().cos(),
-        )
+        build_remesh(gaussians, remesh_radius, weld_angle.to_radians().cos())
     } else if tj {
         build_tjunction(
             gaussians,
@@ -1056,8 +1047,7 @@ fn surfel_patches(
     // 封口：只补主轮廓大环，小于 cap_min_loop 的碎片环丢弃。
     let mut cap_loops = 0usize;
     if cap {
-        let (caps, loops, bedges, dropped) =
-            cap_boundaries(&positions, &indices, cap_min_loop);
+        let (caps, loops, bedges, dropped) = cap_boundaries(&positions, &indices, cap_min_loop);
         cap_loops = loops;
         indices.extend_from_slice(&caps);
         eprintln!(
@@ -1198,27 +1188,25 @@ fn run_trisign(cfg: &Config, input: &Path) -> Result<(), String> {
         backend: Backend::Cpu,
         ..VoxelizeOptions::default()
     };
-    let mut voxel_ms = 0.0f64;
-    let mut mesh_ms = 0.0f64;
-    let (sm, counts, grid, band) = if cfg.mixed {
+    let (sm, counts, grid, band, voxel_ms, mesh_ms) = if cfg.mixed {
         // 符号/距离解耦：符号决定断路（单层），距离负责插值（平滑）。
         let t = Instant::now();
         let (field, grid) = mixed_sign_field(&kept, &opts, cfg.trisign_band)?;
-        voxel_ms = t.elapsed().as_secs_f64() * 1e3;
+        let voxel_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
         let sm = extract_surface_mixed(&field, grid.origin, grid.h);
-        mesh_ms = t.elapsed().as_secs_f64() * 1e3;
+        let mesh_ms = t.elapsed().as_secs_f64() * 1e3;
         let band = cfg.trisign_band.unwrap_or(grid.h);
-        (sm, field.counts(), grid, band)
+        (sm, field.counts(), grid, band, voxel_ms, mesh_ms)
     } else {
         let t = Instant::now();
         let (field, grid) = tri_sign_field(&kept, &opts, cfg.trisign_band)?;
-        voxel_ms = t.elapsed().as_secs_f64() * 1e3;
+        let voxel_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
         let sm = extract_surface(&field, grid.origin, grid.h);
-        mesh_ms = t.elapsed().as_secs_f64() * 1e3;
+        let mesh_ms = t.elapsed().as_secs_f64() * 1e3;
         let band = cfg.trisign_band.unwrap_or(grid.h);
-        (sm, field.counts(), grid, band)
+        (sm, field.counts(), grid, band, voxel_ms, mesh_ms)
     };
     if sm.indices.is_empty() {
         return Err("三态提取没有生成三角形：加大 --grid 或调 --trisign-band".into());
@@ -1503,6 +1491,7 @@ fn convert_and_write(
         mode,
         bins3d: cfg.bins3d,
         simd_prep: cfg.simd_prep,
+        fast_exp: cfg.fast_exp,
         backend: if !sparse && cfg.gpu && gpu_device.is_some() {
             Backend::Gpu
         } else {

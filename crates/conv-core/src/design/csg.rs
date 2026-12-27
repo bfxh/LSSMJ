@@ -28,7 +28,10 @@ pub fn grid_fit(meshes: &[&Mesh], n: u32, pad: u32) -> Grid {
             }
         }
     }
-    let ext = (0..3).map(|a| hi[a] - lo[a]).fold(0.0f32, f32::max).max(1e-6);
+    let ext = (0..3)
+        .map(|a| hi[a] - lo[a])
+        .fold(0.0f32, f32::max)
+        .max(1e-6);
     let h = ext / (n as f32 - 1.0 - 2.0 * pad as f32);
     let span = h * (n as f32 - 1.0);
     let center = [
@@ -178,10 +181,15 @@ fn morph(d: &[f32], g: &Grid, k: i32, erode: bool) -> Vec<f32> {
     for z in 0..n {
         for y in 0..n {
             for x in 0..n {
-                let mut acc = if erode { f32::NEG_INFINITY } else { f32::INFINITY };
+                let mut acc = if erode {
+                    f32::NEG_INFINITY
+                } else {
+                    f32::INFINITY
+                };
                 for &(dx, dy, dz) in &offs {
                     let (nx, ny, nz) = (x + dx, y + dy, z + dz);
-                    let v = if (0..n).contains(&nx) && (0..n).contains(&ny) && (0..n).contains(&nz) {
+                    let v = if (0..n).contains(&nx) && (0..n).contains(&ny) && (0..n).contains(&nz)
+                    {
                         d[idx(nx, ny, nz)]
                     } else {
                         // 越界一律当"外部"（正距离）：腐蚀时不会被越界值撑住
@@ -216,11 +224,7 @@ pub fn extract(values: &[f32], g: &Grid) -> Mesh {
             ]
         })
         .collect();
-    let tris: Vec<[u32; 3]> = buf
-        .indices
-        .chunks_exact(3)
-        .map(|c| [c[0], c[1], c[2]])
-        .collect();
+    let tris: Vec<[u32; 3]> = buf.indices.as_chunks::<3>().0.to_vec();
     let mut m = Mesh { verts, tris };
     if m.signed_volume() < 0.0 {
         for t in &mut m.tris {
@@ -267,7 +271,11 @@ mod tests {
 
     fn shifted(m: &Mesh, d: [f32; 3]) -> Mesh {
         Mesh {
-            verts: m.verts.iter().map(|v| [v[0] + d[0], v[1] + d[1], v[2] + d[2]]).collect(),
+            verts: m
+                .verts
+                .iter()
+                .map(|v| [v[0] + d[0], v[1] + d[1], v[2] + d[2]])
+                .collect(),
             tris: m.tris.clone(),
         }
     }
@@ -292,18 +300,38 @@ mod tests {
         let b = shifted(&cube(), [0.5, 0.0, 0.0]);
         let d = boolean(&a, &b, BoolKind::Difference, 48).unwrap();
         assert!(d.is_closed());
-        assert!(rel(d.signed_volume(), 0.5) < 0.06, "差集体积应≈0.5，实得 {}", d.signed_volume());
+        assert!(
+            rel(d.signed_volume(), 0.5) < 0.06,
+            "差集体积应≈0.5，实得 {}",
+            d.signed_volume()
+        );
         let i = boolean(&a, &b, BoolKind::Intersect, 48).unwrap();
         assert!(i.is_closed());
-        assert!(rel(i.signed_volume(), 0.5) < 0.06, "交集体积应≈0.5，实得 {}", i.signed_volume());
+        assert!(
+            rel(i.signed_volume(), 0.5) < 0.06,
+            "交集体积应≈0.5，实得 {}",
+            i.signed_volume()
+        );
     }
 
     #[test]
     fn subtract_removes_everything_when_contained() {
         let a = cube();
-        let big = shifted(&extrude(&Contour(vec![[-1.0, -1.0], [2.0, -1.0], [2.0, 2.0], [-1.0, 2.0]]), Plane::Xy, 2.0).unwrap(), [0.0, 0.0, -0.5]);
+        let big = shifted(
+            &extrude(
+                &Contour(vec![[-1.0, -1.0], [2.0, -1.0], [2.0, 2.0], [-1.0, 2.0]]),
+                Plane::Xy,
+                2.0,
+            )
+            .unwrap(),
+            [0.0, 0.0, -0.5],
+        );
         let d = boolean(&a, &big, BoolKind::Difference, 40).unwrap();
-        assert!(d.tris.is_empty() || d.signed_volume() < 0.01, "完全包含时差集应为空，实得 {}", d.signed_volume());
+        assert!(
+            d.tris.is_empty() || d.signed_volume() < 0.01,
+            "完全包含时差集应为空，实得 {}",
+            d.signed_volume()
+        );
     }
 
     #[test]
@@ -314,7 +342,9 @@ mod tests {
         assert!(f.is_closed(), "倒角结果必须水密");
         // 内缩 (1-2r) 的立方体 ⊕ 半径 r 的球：V = a³ + 6a²r + 3πa·r² + (4/3)πr³
         let a = 1.0 - 2.0 * r;
-        let want = a.powi(3) + 6.0 * a * a * r + 3.0 * std::f32::consts::PI * a * r * r
+        let want = a.powi(3)
+            + 6.0 * a * a * r
+            + 3.0 * std::f32::consts::PI * a * r * r
             + 4.0 / 3.0 * std::f32::consts::PI * r * r * r;
         let got = f.signed_volume();
         assert!(rel(got, want) < 0.06, "圆角体积应≈{want:.4}，实得 {got:.4}");

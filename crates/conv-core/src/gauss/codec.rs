@@ -145,8 +145,8 @@ fn chunk_head(chunk: &[Gaussian]) -> ChunkHead {
             lo[a] = lo[a].min(g.mean[a]);
             hi[a] = hi[a].max(g.mean[a]);
         }
-        for a in 0..3 {
-            let v = g.scale[a].max(1e-12).log2();
+        for &s in &g.scale {
+            let v = s.max(1e-12).log2();
             ls_lo = ls_lo.min(v);
             ls_hi = ls_hi.max(v);
         }
@@ -156,9 +156,7 @@ fn chunk_head(chunk: &[Gaussian]) -> ChunkHead {
         (lo[1] + hi[1]) * 0.5,
         (lo[2] + hi[2]) * 0.5,
     ];
-    let half = (0..3)
-        .map(|a| (hi[a] - lo[a]) * 0.5)
-        .fold(0.0f32, f32::max);
+    let half = (0..3).map(|a| (hi[a] - lo[a]) * 0.5).fold(0.0f32, f32::max);
     ChunkHead {
         center,
         // 空块给 1 m，避免 0 步长
@@ -207,9 +205,8 @@ fn dequantize(w: [u32; 4], h: &ChunkHead) -> Gaussian {
         (h.ls_min + (w[1] >> 21 & 31) as f32 * h.ls_step).exp2(),
         (h.ls_min + (w[1] >> 26 & 31) as f32 * h.ls_step).exp2(),
     ];
-    let dc = |shift: u32| -> f32 {
-        ((w[3] >> shift) & 255) as f32 / 255.0 * 2.0 * DC_RANGE - DC_RANGE
-    };
+    let dc =
+        |shift: u32| -> f32 { ((w[3] >> shift) & 255) as f32 / 255.0 * 2.0 * DC_RANGE - DC_RANGE };
     Gaussian {
         mean: [
             h.center[0] + sx * h.step,
@@ -310,9 +307,18 @@ mod tests {
                         0.01 + r(&mut s) * 0.19,
                         0.01 + r(&mut s) * 0.19,
                     ],
-                    rot: normalize([r(&mut s) - 0.5, r(&mut s) - 0.5, r(&mut s) - 0.5, r(&mut s) - 0.5]),
+                    rot: normalize([
+                        r(&mut s) - 0.5,
+                        r(&mut s) - 0.5,
+                        r(&mut s) - 0.5,
+                        r(&mut s) - 0.5,
+                    ]),
                     opacity: (i as f32 / n as f32).clamp(0.0, 1.0),
-                    color: [r(&mut s) * 3.0 - 1.5, r(&mut s) * 3.0 - 1.5, r(&mut s) * 3.0 - 1.5],
+                    color: [
+                        r(&mut s) * 3.0 - 1.5,
+                        r(&mut s) * 3.0 - 1.5,
+                        r(&mut s) * 3.0 - 1.5,
+                    ],
                     normal: None,
                 }
             })
@@ -321,7 +327,14 @@ mod tests {
 
     #[test]
     fn bytes_are_exact() {
-        for (n, chunks) in [(0, 0), (1, 1), (CHUNK - 1, 1), (CHUNK, 1), (CHUNK + 1, 2), (10_000, 3)] {
+        for (n, chunks) in [
+            (0, 0),
+            (1, 1),
+            (CHUNK - 1, 1),
+            (CHUNK, 1),
+            (CHUNK + 1, 2),
+            (10_000, 3),
+        ] {
             let gs = sample(n, 7);
             let (buf, st) = pack(&gs);
             assert_eq!(st.bytes, bytes_for(n), "n={n}");
@@ -331,7 +344,10 @@ mod tests {
         }
         // 16 B 是这颗码存在的理由：宽度写进断言，防止有人悄悄加字段
         assert_eq!(BYTES_PER_GAUSS, 4 * size_of::<u32>());
-        assert!(56.0 / BYTES_PER_GAUSS as f32 > 3.0, "至少要比 f32 结构省 3×");
+        assert!(
+            56.0 / BYTES_PER_GAUSS as f32 > 3.0,
+            "至少要比 f32 结构省 3×"
+        );
     }
 
     #[test]
@@ -345,9 +361,16 @@ mod tests {
         let mut rot_err = 0f32;
         for (a, b) in gs.iter().zip(&back) {
             for i in 0..3 {
-                assert!((a.mean[i] - b.mean[i]).abs() <= step * 0.5 + 1e-6, "位置误差 {:?}", a.mean);
+                assert!(
+                    (a.mean[i] - b.mean[i]).abs() <= step * 0.5 + 1e-6,
+                    "位置误差 {:?}",
+                    a.mean
+                );
                 // 5 bit log 尺度按块内范围定步长：本样本 ≈4.3 个倍频程 ⇒ 单侧误差 ≤ 5%
-                let rel = (a.scale[i] / b.scale[i]).abs().max(b.scale[i] / a.scale[i]).ln();
+                let rel = (a.scale[i] / b.scale[i])
+                    .abs()
+                    .max(b.scale[i] / a.scale[i])
+                    .ln();
                 assert!(rel <= 0.06, "尺度相对误差 {rel} 超 6%");
                 let dc = (a.color[i] - b.color[i]).abs();
                 assert!(dc <= DC_RANGE / 255.0 + 1e-6, "SH DC 误差异常 {dc}");
@@ -358,7 +381,11 @@ mod tests {
             rot_err = rot_err.max(1.0 - dot.abs());
         }
         // 10 bit 最小三分量：最坏角误差远小于 0.5°（1−|dot| ≈ θ²/8）
-        assert!(rot_err < 1e-5, "旋转误差 {rot_err} 过大（≈{:.3}°）", (rot_err * 8.0).sqrt().to_degrees());
+        assert!(
+            rot_err < 1e-5,
+            "旋转误差 {rot_err} 过大（≈{:.3}°）",
+            (rot_err * 8.0).sqrt().to_degrees()
+        );
     }
 
     #[test]
@@ -383,7 +410,10 @@ mod tests {
         let back = unpack(&buf).unwrap();
         assert!((back[0].mean[0] - 1e3).abs() < 0.05, "离群点自己也必须还原");
         for (a, b) in gs.iter().zip(&back) {
-            assert!((a.mean[0] - b.mean[0]).abs() < 0.05, "整块步长被离群点拖粗后仍在 5 cm 内");
+            assert!(
+                (a.mean[0] - b.mean[0]).abs() < 0.05,
+                "整块步长被离群点拖粗后仍在 5 cm 内"
+            );
         }
     }
 
@@ -393,7 +423,10 @@ mod tests {
         let mut g = sample(1, 1)[0];
         g.opacity = f32::NAN;
         let r = std::panic::catch_unwind(|| pack(&[g]));
-        assert!(r.is_err(), "NaN 高斯必须在 debug 下当场拦下，不能静默变成 0 号点");
+        assert!(
+            r.is_err(),
+            "NaN 高斯必须在 debug 下当场拦下，不能静默变成 0 号点"
+        );
     }
 
     #[test]
@@ -427,7 +460,10 @@ mod tests {
                 }
             }
             let rel = (num / den.max(1e-20)).sqrt();
-            assert!(rel < 0.14, "协方差相对误差 {rel} 超 14%（尺度 5% + 旋转 10 bit）");
+            assert!(
+                rel < 0.14,
+                "协方差相对误差 {rel} 超 14%（尺度 5% + 旋转 10 bit）"
+            );
         }
     }
 }

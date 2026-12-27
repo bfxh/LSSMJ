@@ -268,7 +268,10 @@ pub fn block_islands(mesh: &Mesh, grid: usize, max_tris: usize) -> Vec<Vec<usize
         let ix = (((c[0] - min[0]) / span[0] * grid as f32).floor() as usize).min(grid - 1);
         let iy = (((c[1] - min[1]) / span[1] * grid as f32).floor() as usize).min(grid - 1);
         let iz = (((c[2] - min[2]) / span[2] * grid as f32).floor() as usize).min(grid - 1);
-        cells.entry((iz * grid + iy) * grid + ix).or_default().push(ti);
+        cells
+            .entry((iz * grid + iy) * grid + ix)
+            .or_default()
+            .push(ti);
     }
     // 法线锥阈值（度）：经实测扫描（CHG-2026-11-10-AV，50 万三角键盘 GT）：
     // · cone 20/40/60 → fill 0.4207/0.4222/0.4237，岛 26.1k/25.7k/25.3k；
@@ -283,9 +286,9 @@ pub fn block_islands(mesh: &Mesh, grid: usize, max_tris: usize) -> Vec<Vec<usize
         // 只有“法线锥过宽（正反面共存，整块展开会自重叠）”或“三角形数超 LSCM 上限”
         // 才退回八分体切分。
         for comp in connectivity_components(mesh, &tris) {
-            if comp.len() <= 1 {
-                out.push(comp);
-            } else if comp.len() <= max_tris && normal_cone_deg(mesh, &comp) <= CONE_DEG {
+            if comp.len() <= 1
+                || (comp.len() <= max_tris && normal_cone_deg(mesh, &comp) <= CONE_DEG)
+            {
                 out.push(comp);
             } else {
                 out.extend(split_by_axis(mesh, &comp));
@@ -362,10 +365,7 @@ fn merge_across_blocks(
         if ca == cb {
             continue;
         }
-        let len = norm3(sub3(
-            mesh.verts[key.1 as usize],
-            mesh.verts[key.0 as usize],
-        ));
+        let len = norm3(sub3(mesh.verts[key.1 as usize], mesh.verts[key.0 as usize]));
         let k = if ca < cb { (ca, cb) } else { (cb, ca) };
         *pairs.entry(k).or_insert(0.0) += len;
     }
@@ -425,8 +425,8 @@ pub fn lscm(mesh: &Mesh, tris: &[usize]) -> (Vec<u32>, Vec<[f32; 2]>) {
     let mut global: Vec<u32> = Vec::new();
     for &ti in tris {
         for &vi in &mesh.tris[ti] {
-            if !vmap.contains_key(&vi) {
-                vmap.insert(vi, global.len());
+            if let std::collections::hash_map::Entry::Vacant(e) = vmap.entry(vi) {
+                e.insert(global.len());
                 global.push(vi);
             }
         }
@@ -484,11 +484,7 @@ pub fn lscm(mesh: &Mesh, tris: &[usize]) -> (Vec<u32>, Vec<[f32; 2]>) {
         let a = [-y2 * inv2a, y2 * inv2a, 0.0];
         let b = [(x2 - x1) * inv2a, -x2 * inv2a, x1 * inv2a];
         let w = area.sqrt();
-        let li = [
-            vmap[&t[0]] as usize,
-            vmap[&t[1]] as usize,
-            vmap[&t[2]] as usize,
-        ];
+        let li = [vmap[&t[0]], vmap[&t[1]], vmap[&t[2]]];
         for (cu, cv) in [(a, [-b[0], -b[1], -b[2]]), (b, a)] {
             let mut row = Vec::with_capacity(6);
             for j in 0..3 {
@@ -593,45 +589,7 @@ fn tri_normal(mesh: &Mesh, ti: usize) -> [f32; 3] {
 }
 
 fn octant_of(n: [f32; 3]) -> usize {
-    (usize::from(n[0] >= 0.0))
-        | (usize::from(n[1] >= 0.0) << 1)
-        | (usize::from(n[2] >= 0.0) << 2)
-}
-
-fn axis_of(n: [f32; 3]) -> Axis {
-    let (ax, ay, az) = (n[0].abs(), n[1].abs(), n[2].abs());
-    if ax >= ay && ax >= az {
-        if n[0] >= 0.0 { Axis::PosX } else { Axis::NegX }
-    } else if ay >= az {
-        if n[1] >= 0.0 { Axis::PosY } else { Axis::NegY }
-    } else if n[2] >= 0.0 {
-        Axis::PosZ
-    } else {
-        Axis::NegZ
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Axis {
-    PosX,
-    NegX,
-    PosY,
-    NegY,
-    PosZ,
-    NegZ,
-}
-
-impl Axis {
-    fn index(self) -> usize {
-        match self {
-            Axis::PosX => 0,
-            Axis::NegX => 1,
-            Axis::PosY => 2,
-            Axis::NegY => 3,
-            Axis::PosZ => 4,
-            Axis::NegZ => 5,
-        }
-    }
+    (usize::from(n[0] >= 0.0)) | (usize::from(n[1] >= 0.0) << 1) | (usize::from(n[2] >= 0.0) << 2)
 }
 
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -730,7 +688,11 @@ mod tests {
         }
         let m = Mesh { verts, tris };
         let islands = seam_islands(&m, 45.0);
-        assert!(islands.len() > 1, "封闭曲面必须被补切，实得 {}", islands.len());
+        assert!(
+            islands.len() > 1,
+            "封闭曲面必须被补切，实得 {}",
+            islands.len()
+        );
     }
 
     /// XY 平面上的 `n×n` 方格，法线全 +Z。
@@ -774,7 +736,11 @@ mod tests {
             t.swap(1, 2);
         }
         let islands = block_islands(&m, 1, 10_000);
-        assert!(islands.len() >= 2, "正反面共存必须切分，实得 {}", islands.len());
+        assert!(
+            islands.len() >= 2,
+            "正反面共存必须切分，实得 {}",
+            islands.len()
+        );
     }
 
     /// 细长平面：x 方向 `nx` 格、y 方向 1 格（法线 +Z）。
@@ -821,6 +787,10 @@ mod tests {
             t.swap(1, 2);
         }
         let islands = block_islands(&m, 8, 10_000);
-        assert!(islands.len() >= 2, "正反面共存不得合并，实得 {}", islands.len());
+        assert!(
+            islands.len() >= 2,
+            "正反面共存不得合并，实得 {}",
+            islands.len()
+        );
     }
 }

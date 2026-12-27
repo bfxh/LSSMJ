@@ -1,0 +1,9 @@
+[package]
+name = "lssmj-view-cpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "D-03 CPU reference backend: deterministic RGBA raster of SceneFrame"
+
+[dependencies]
+lssmj-view = { path = "../lssmj-view" }

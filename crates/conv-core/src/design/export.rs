@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use super::eval::{CSG_N, Mesh, build_part};
+use super::eval::{CSG_N, Mesh};
 use super::ir::{Design, Node, Place};
 
 /// 一份方案在世界坐标下的全部实体：`(零件路径, 实体列表)`。
@@ -19,7 +19,13 @@ pub fn compose_design_at(d: &Design, n: u32) -> Result<Vec<(String, Vec<Mesh>)>,
     let mut out = Vec::new();
     for s in &d.systems {
         for a in &s.assemblies {
-            walk(a, Place::IDENTITY, &format!("{}/{}", s.id, a.id), n, &mut out)?;
+            walk(
+                a,
+                Place::IDENTITY,
+                &format!("{}/{}", s.id, a.id),
+                n,
+                &mut out,
+            )?;
         }
     }
     Ok(out)
@@ -32,8 +38,8 @@ fn walk(
     n: u32,
     out: &mut Vec<(String, Vec<Mesh>)>,
 ) -> Result<(), String> {
-    use super::ir::Attach;
     use super::eval::transform;
+    use super::ir::Attach;
 
     let here = world.then(&asm.place);
     let mut placed: Vec<(String, Place)> = Vec::new();
@@ -83,13 +89,7 @@ pub fn write_obj(parts: &[(String, Vec<Mesh>)], path: &Path) -> std::io::Result<
                 writeln!(f, "v {:.6} {:.6} {:.6}", v[0], v[1], v[2])?;
             }
             for t in &m.tris {
-                writeln!(
-                    f,
-                    "f {} {} {}",
-                    t[0] + base,
-                    t[1] + base,
-                    t[2] + base
-                )?;
+                writeln!(f, "f {} {} {}", t[0] + base, t[1] + base, t[2] + base)?;
             }
             base += m.verts.len() as u32;
         }
@@ -135,7 +135,13 @@ mod tests {
     }
 
     fn design() -> Design {
-        let base = Part::slab(id("base"), Attach::Base(Place::IDENTITY), Plane::Xy, sq(), 0.5);
+        let base = Part::slab(
+            id("base"),
+            Attach::Base(Place::IDENTITY),
+            Plane::Xy,
+            sq(),
+            0.5,
+        );
         let post = Part::slab(
             id("post"),
             Attach::To {
@@ -146,7 +152,13 @@ mod tests {
             sq(),
             1.0,
         );
-        let plate = Part::slab(id("plate"), Attach::Base(Place::IDENTITY), Plane::Xy, sq(), 0.25);
+        let plate = Part::slab(
+            id("plate"),
+            Attach::Base(Place::IDENTITY),
+            Plane::Xy,
+            sq(),
+            0.25,
+        );
         Design {
             name: "two".into(),
             systems: vec![System {
@@ -209,8 +221,14 @@ mod tests {
         let b = std::fs::read(&p2).unwrap();
         assert_eq!(a, b);
         let text = String::from_utf8(a).unwrap();
-        assert_eq!(text.lines().filter(|l| l.starts_with("v ")).count(), totals(&parts).verts);
-        assert_eq!(text.lines().filter(|l| l.starts_with("f ")).count(), totals(&parts).tris);
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("v ")).count(),
+            totals(&parts).verts
+        );
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("f ")).count(),
+            totals(&parts).tris
+        );
         assert!(text.contains("o sys/left/base#0"));
     }
 }

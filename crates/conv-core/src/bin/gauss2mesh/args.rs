@@ -33,6 +33,8 @@ LSSMJ gauss2mesh · 高斯体素 → 网格
   --density-norm <N>    把 splat 权重乘 (h_N/h)²，让密度跨分辨率可比（opt-in，仅 CPU）
                         注意：它只修密度幅度、不修核宽，512³ 拓扑仍不闭合；
                         要跨分辨率同面请用 --kernel-clamp-ref <N> + 显式 --iso
+  --fast-exp             splat 的 exp 改用 exp2 位技巧+7 阶多项式（实测最大相对误差 1.02e-6）：
+                        稀疏大核下体素化快 ~3×，体积/χ/分量与默认一致，但哈希会变（opt-in）
   --quant16              走 u16 定点密度 splat（需 --iso）：同面、内存 1/2
   --quant-scale <S>      指定 u16 定点 scale，跳过标定（批量复用时省一趟 splat）
   --prune-opacity <f>    不透明度下限（默认 0.05）
@@ -82,6 +84,7 @@ pub(crate) struct Config {
     pub(crate) gpu_mesh: bool,
     pub(crate) bins3d: bool,
     pub(crate) simd_prep: bool,
+    pub(crate) fast_exp: bool,
     pub(crate) mode: ModeSel,
     pub(crate) iso: Option<f32>,
     pub(crate) prune_opacity: f32,
@@ -145,6 +148,7 @@ impl Default for Config {
             gpu_mesh: false,
             bins3d: false,
             simd_prep: false,
+            fast_exp: false,
             mode: ModeSel::Auto,
             iso: None,
             prune_opacity: 0.05,
@@ -211,6 +215,7 @@ pub(crate) fn is_bool_flag(name: &str) -> bool {
             | "tjunction"
             | "remesh"
             | "mixed"
+            | "fast-exp"
     )
 }
 
@@ -300,28 +305,36 @@ pub(crate) fn parse_config(
         cfg.density_norm_ref = Some(x);
     }
     if let Some(v) = flags.get("shell-thickness") {
-        let x: f32 = v.parse().map_err(|_| format!("--shell-thickness 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--shell-thickness 不是数值：{v}"))?;
+        if x.is_nan() || x <= 0.0 {
             return Err("--shell-thickness 必须 > 0".into());
         }
         cfg.shell_thickness = Some(x);
     }
     if let Some(v) = flags.get("double-layer") {
-        let x: f32 = v.parse().map_err(|_| format!("--double-layer 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--double-layer 不是数值：{v}"))?;
+        if x.is_nan() || x <= 0.0 {
             return Err("--double-layer 必须 > 0".into());
         }
         cfg.double_layer = Some(x);
     }
     if let Some(v) = flags.get("patch-scale") {
-        let x: f32 = v.parse().map_err(|_| format!("--patch-scale 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--patch-scale 不是数值：{v}"))?;
+        if x.is_nan() || x <= 0.0 {
             return Err("--patch-scale 必须 > 0".into());
         }
         cfg.patch_scale = x;
     }
     if let Some(v) = flags.get("weld-cell") {
-        let x: f32 = v.parse().map_err(|_| format!("--weld-cell 不是数值：{v}"))?;
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--weld-cell 不是数值：{v}"))?;
         if x < 0.0 {
             return Err("--weld-cell 必须 ≥ 0".into());
         }
@@ -337,7 +350,9 @@ pub(crate) fn parse_config(
         cfg.cap_min_loop = x;
     }
     if let Some(v) = flags.get("weld-angle") {
-        let x: f32 = v.parse().map_err(|_| format!("--weld-angle 不是数值：{v}"))?;
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--weld-angle 不是数值：{v}"))?;
         if !(0.0..=180.0).contains(&x) {
             return Err("--weld-angle 必须在 0..=180".into());
         }
@@ -347,7 +362,7 @@ pub(crate) fn parse_config(
         let x: f32 = v
             .parse()
             .map_err(|_| format!("--remesh-radius 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        if x.is_nan() || x <= 0.0 {
             return Err("--remesh-radius 必须 > 0".into());
         }
         cfg.remesh_radius = x;
@@ -356,14 +371,16 @@ pub(crate) fn parse_config(
         let x: f32 = v
             .parse()
             .map_err(|_| format!("--trisign-band 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        if x.is_nan() || x <= 0.0 {
             return Err("--trisign-band 必须 > 0".into());
         }
         cfg.trisign_band = Some(x);
     }
     if let Some(v) = flags.get("normal-band") {
-        let x: f32 = v.parse().map_err(|_| format!("--normal-band 不是数值：{v}"))?;
-        if !(x > 0.0) {
+        let x: f32 = v
+            .parse()
+            .map_err(|_| format!("--normal-band 不是数值：{v}"))?;
+        if x.is_nan() || x <= 0.0 {
             return Err("--normal-band 必须 > 0".into());
         }
         cfg.normal_band = Some(x);
@@ -434,6 +451,7 @@ pub(crate) fn parse_config(
     cfg.gpu_mesh = bools.contains("gpu-mesh");
     cfg.bins3d = bools.contains("bins3d");
     cfg.simd_prep = bools.contains("simd-prep");
+    cfg.fast_exp = bools.contains("fast-exp");
     cfg.raw_scale = bools.contains("raw-scale");
     cfg.raw_opacity = bools.contains("raw-opacity");
     cfg.quiet = bools.contains("quiet");

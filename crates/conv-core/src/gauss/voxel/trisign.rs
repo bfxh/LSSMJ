@@ -41,11 +41,7 @@ pub fn tri_sign_field(
             .max(1e-9);
         let nrm = [raw[0] / ln, raw[1] / ln, raw[2] / ln];
         let r = g.axis_radius();
-        let range = splat_range(
-            &grid,
-            g.mean,
-            [r[0] + band, r[1] + band, r[2] + band],
-        );
+        let range = splat_range(&grid, g.mean, [r[0] + band, r[1] + band, r[2] + band]);
         if range.empty {
             continue;
         }
@@ -126,11 +122,7 @@ pub fn mixed_sign_field(
             .max(1e-9);
         let nrm = [raw[0] / ln, raw[1] / ln, raw[2] / ln];
         let r = g.axis_radius();
-        let range = splat_range(
-            &grid,
-            g.mean,
-            [r[0] + band, r[1] + band, r[2] + band],
-        );
+        let range = splat_range(&grid, g.mean, [r[0] + band, r[1] + band, r[2] + band]);
         if range.empty {
             continue;
         }

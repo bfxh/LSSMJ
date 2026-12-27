@@ -148,11 +148,7 @@ struct Packed {
 }
 
 /// 完成一个岛：3D/UV 面积、平均法线、AABB、密度归一化。
-fn finish_island(
-    mesh: &Mesh,
-    tris: &[usize],
-    mut map: HashMap<u32, [f32; 2]>,
-) -> Option<Packed> {
+fn finish_island(mesh: &Mesh, tris: &[usize], mut map: HashMap<u32, [f32; 2]>) -> Option<Packed> {
     let (mut wmin, mut wmax) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     let mut normal = [0.0f32; 3];
     let mut area3 = 0.0f32;
@@ -192,7 +188,7 @@ fn finish_island(
             }
         }
     }
-    if !(area_uv > 1e-12) {
+    if area_uv.is_nan() || area_uv <= 1e-12 {
         return None;
     }
     let s = (area3 / area_uv).sqrt().max(1e-6);
@@ -227,8 +223,8 @@ fn finish_island(
     })
 }
 
-
 /// 单三角形快路径：不建 HashMap，直接按 3 个顶点算。
+#[allow(dead_code)]
 fn finish_single(mesh: &Mesh, ti: usize, uvs: [[f32; 2]; 3]) -> Option<Packed> {
     let t = mesh.tris[ti];
     let (mut wmin, mut wmax) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
@@ -245,7 +241,7 @@ fn finish_single(mesh: &Mesh, ti: usize, uvs: [[f32; 2]; 3]) -> Option<Packed> {
     let area3 = tri_area(mesh, ti);
     let [a, b, c] = uvs;
     let area_uv = 0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
-    if !(area_uv > 1e-12) {
+    if area_uv.is_nan() || area_uv <= 1e-12 {
         return None;
     }
     let (mut umin, mut umax) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
@@ -323,21 +319,12 @@ fn shelf_pack(
         row_h = row_h.max(h);
         used_w = used_w.max(cursor_x);
     }
-    (
-        rects,
-        rots,
-        used_w.max(1e-6),
-        (cursor_y + row_h).max(1e-6),
-    )
+    (rects, rots, used_w.max(1e-6), (cursor_y + row_h).max(1e-6))
 }
 
 /// MaxRects 装箱核心（纯函数，便于单测）：把 `sizes` 逐个放进 `bin×bin` 正方形，
 /// 返回每个的 `[x, y, w, h]`（含 `pad` 偏移）。任一个放不下返回 `None`。
-fn maxrects_place(
-    sizes: &[(f32, f32)],
-    bin: f32,
-    pad: f32,
-) -> Option<(Vec<[f32; 4]>, Vec<bool>)> {
+fn maxrects_place(sizes: &[(f32, f32)], bin: f32, pad: f32) -> Option<(Vec<[f32; 4]>, Vec<bool>)> {
     // free 列表上限：越大 fill 越好但查找越慢（O(岛数 × free)）。256 是 31k 岛可跑完的折中；
     // 实测放到 512/1024 在大 mesh 上 fill 只动 0.0002（0.4363→0.4365），耗时却翻倍到 7s/20s。
     const MAX_FREE: usize = 256;
@@ -481,8 +468,7 @@ pub fn unwrap(mesh: &Mesh, padding: f32) -> UvLayout {
         if global.is_empty() {
             continue;
         }
-        let map: HashMap<u32, [f32; 2]> =
-            global.iter().copied().zip(raw.iter().copied()).collect();
+        let map: HashMap<u32, [f32; 2]> = global.iter().copied().zip(raw.iter().copied()).collect();
         let bad = island_overlaps(mesh, &tris, &map);
         if !bad.is_empty() && tris.len() > 1 {
             let bad_set: std::collections::HashSet<usize> = bad.iter().copied().collect();
@@ -536,8 +522,7 @@ pub fn unwrap(mesh: &Mesh, padding: f32) -> UvLayout {
     // shelf 打包：高度降序（同高按轴序）。
     let mut order: Vec<usize> = (0..packed.len()).collect();
     order.sort_by(|&a, &b| {
-        packed[b]
-            .rect[3]
+        packed[b].rect[3]
             .total_cmp(&packed[a].rect[3])
             .then_with(|| packed[a].axis.cmp(&packed[b].axis))
     });
@@ -551,7 +536,8 @@ pub fn unwrap(mesh: &Mesh, padding: f32) -> UvLayout {
         .fold(0.0f32, f32::max);
     // 多宽度 × 旋转 尝试，取 atlas 面积最小者（fill = uv_area / (aw*ah)，uv_area 固定）。
     // 单一 target_w = sqrt(total_area) 在大 mesh（岛多且碎）上会浪费大量 atlas 空间。
-    let mut best: Option<(f32, Vec<[f32; 4]>, Vec<bool>, f32, f32)> = None;
+    type PackAttempt = (f32, Vec<[f32; 4]>, Vec<bool>, f32, f32);
+    let mut best: Option<PackAttempt> = None;
     for wf in [0.55f32, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5] {
         for rotate_all in [false, true] {
             let target_w = (total_area.sqrt() * wf).max(max_w).max(1e-6);
@@ -683,9 +669,7 @@ pub fn unwrap(mesh: &Mesh, padding: f32) -> UvLayout {
         overlaps
     };
     let island_of: Vec<usize> = tri_island.clone();
-    let tri_overlaps = {
-        count_tri_overlaps(mesh, &uvs, &uv_tris, &island_of)
-    };
+    let tri_overlaps = { count_tri_overlaps(mesh, &uvs, &uv_tris, &island_of) };
 
     UvLayout {
         uvs,
@@ -751,7 +735,7 @@ fn side_of(n: [f32; 3], axis: Axis) -> TriState {
     }
 }
 
-/// 同岛三角形精确重叠对数：空间哈希 + 2D SAT；共享 3D 边的相邻三角形跳过。
+// 同岛三角形精确重叠对数：空间哈希 + 2D SAT；共享 3D 边的相邻三角形跳过。
 
 /// 单三角形 UV：投影到法线主轴平面，平移到 (0,0)。
 fn single_triangle_uv(mesh: &Mesh, ti: usize) -> (Vec<u32>, Vec<[f32; 2]>) {
@@ -762,11 +746,7 @@ fn single_triangle_uv(mesh: &Mesh, ti: usize) -> (Vec<u32>, Vec<[f32; 2]>) {
         .map(|&vi| axis.project(mesh.verts[vi as usize]))
         .collect();
     // 最长边对齐 x 轴，让三角形 AABB 更紧（单三角形岛的 fill 关键）。
-    let edges = [
-        (0usize, 1usize),
-        (1usize, 2usize),
-        (2usize, 0usize),
-    ];
+    let edges = [(0usize, 1usize), (1usize, 2usize), (2usize, 0usize)];
     let mut best = (0.0f32, 0usize, 1usize);
     for &(i, j) in &edges {
         let d = [uvs[j][0] - uvs[i][0], uvs[j][1] - uvs[i][1]];
@@ -852,7 +832,13 @@ fn count_tri_overlaps(
     uv_tris: &[[u32; 3]],
     island_of: &[usize],
 ) -> usize {
-    let pts = |ut: [u32; 3]| [uvs[ut[0] as usize], uvs[ut[1] as usize], uvs[ut[2] as usize]];
+    let pts = |ut: [u32; 3]| {
+        [
+            uvs[ut[0] as usize],
+            uvs[ut[1] as usize],
+            uvs[ut[2] as usize],
+        ]
+    };
     let max_island = island_of
         .iter()
         .copied()
@@ -1025,7 +1011,11 @@ mod tests {
                     out[j]
                 );
             }
-            assert!(out[i][0] >= -1e-6 && out[i][1] >= -1e-6, "越界：{:?}", out[i]);
+            assert!(
+                out[i][0] >= -1e-6 && out[i][1] >= -1e-6,
+                "越界：{:?}",
+                out[i]
+            );
             assert!(out[i][0] + out[i][2] <= 2.5 + 1e-6, "越界：{:?}", out[i]);
             assert!(out[i][1] + out[i][3] <= 2.5 + 1e-6, "越界：{:?}", out[i]);
         }

@@ -87,7 +87,10 @@ impl Place {
     };
 
     pub fn at(t: [f32; 3]) -> Self {
-        Self { t, ..Self::IDENTITY }
+        Self {
+            t,
+            ..Self::IDENTITY
+        }
     }
 
     /// 绕 Z 轴旋转 `deg` 度。
@@ -104,7 +107,10 @@ impl Place {
     }
 
     pub fn norm_q(&self) -> f32 {
-        (self.q[0] * self.q[0] + self.q[1] * self.q[1] + self.q[2] * self.q[2] + self.q[3] * self.q[3])
+        (self.q[0] * self.q[0]
+            + self.q[1] * self.q[1]
+            + self.q[2] * self.q[2]
+            + self.q[3] * self.q[3])
             .sqrt()
     }
 
@@ -129,12 +135,7 @@ impl Place {
         if n > 0.0 {
             Place {
                 t: self.t,
-                q: [
-                    self.q[0] / n,
-                    self.q[1] / n,
-                    self.q[2] / n,
-                    self.q[3] / n,
-                ],
+                q: [self.q[0] / n, self.q[1] / n, self.q[2] / n, self.q[3] / n],
             }
         } else {
             Self::IDENTITY

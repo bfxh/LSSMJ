@@ -42,7 +42,9 @@ impl Mesh {
                 *edges.entry((a, b)).or_default() += 1;
             }
         }
-        edges.iter().all(|(&(a, b), &n)| n == 1 && edges.get(&(b, a)) == Some(&1))
+        edges
+            .iter()
+            .all(|(&(a, b), &n)| n == 1 && edges.get(&(b, a)) == Some(&1))
     }
 
     /// 欧拉示性数 V − E + F。
@@ -261,9 +263,10 @@ pub fn build_part_at(part: &super::ir::Part, n: u32) -> Result<Vec<Mesh>, String
                 bodies.push(revolve(&c, plane, *angle_deg, 64)?);
             }
             super::ir::Op::Boolean { kind, with } => {
-                let last = bodies.len().checked_sub(1).ok_or_else(|| {
-                    format!("{}@{}: 布尔前没有实体", part.id, i)
-                })?;
+                let last = bodies
+                    .len()
+                    .checked_sub(1)
+                    .ok_or_else(|| format!("{}@{}: 布尔前没有实体", part.id, i))?;
                 if *with >= bodies.len() || *with == last {
                     return Err(format!("{}@{}: 布尔引用下标 {with} 无效", part.id, i));
                 }
@@ -280,7 +283,6 @@ pub fn build_part_at(part: &super::ir::Part, n: u32) -> Result<Vec<Mesh>, String
                 }
             }
             super::ir::Op::Texture { .. } => {}
-
         }
     }
     if let Some(_c) = pending {
@@ -293,7 +295,10 @@ pub fn build_part_at(part: &super::ir::Part, n: u32) -> Result<Vec<Mesh>, String
 ///
 /// 放置按树复合：`world = 父总成世界放置 ∘ 本总成放置 ∘ 零件放置`；
 /// `To { id, place }` 的参照系是**同一总成里更早的零件**（与校验规则一致）。
-pub fn compose(asm: &super::ir::Assembly, world: super::ir::Place) -> Result<Vec<(String, Vec<Mesh>)>, String> {
+pub fn compose(
+    asm: &super::ir::Assembly,
+    world: super::ir::Place,
+) -> Result<Vec<(String, Vec<Mesh>)>, String> {
     let mut out = Vec::new();
     walk(asm, world, "", &mut out)?;
     Ok(out)
@@ -332,7 +337,10 @@ fn walk(
                     }
                 };
                 let bodies = build_part(p)?;
-                out.push((format!("{path}/{}", p.id), bodies.into_iter().map(|m| transform(&m, &w)).collect()));
+                out.push((
+                    format!("{path}/{}", p.id),
+                    bodies.into_iter().map(|m| transform(&m, &w)).collect(),
+                ));
                 placed.push((p.id.to_string(), w));
             }
         }
@@ -344,10 +352,14 @@ fn walk(
 pub fn transform(m: &Mesh, place: &super::ir::Place) -> Mesh {
     use super::ir::rotate;
     Mesh {
-        verts: m.verts.iter().map(|v| {
-            let r = rotate(place.q, *v);
-            [r[0] + place.t[0], r[1] + place.t[1], r[2] + place.t[2]]
-        }).collect(),
+        verts: m
+            .verts
+            .iter()
+            .map(|v| {
+                let r = rotate(place.q, *v);
+                [r[0] + place.t[0], r[1] + place.t[1], r[2] + place.t[2]]
+            })
+            .collect(),
         tris: m.tris.clone(),
     }
 }
@@ -358,7 +370,12 @@ pub fn transform(m: &Mesh, place: &super::ir::Place) -> Mesh {
 /// 部分角按 `θ/2π` 折算。轮廓必须整段在轴的一侧（`u>0`），否则扫出来的体自交。
 ///
 /// 拓扑：绕一整圈的**闭合**轮廓扫出的是环面（χ=0）；部分角带两个端盖（χ=2）。
-pub fn revolve(contour: &Contour, plane: Plane, angle_deg: f32, segs: usize) -> Result<Mesh, String> {
+pub fn revolve(
+    contour: &Contour,
+    plane: Plane,
+    angle_deg: f32,
+    segs: usize,
+) -> Result<Mesh, String> {
     if !(angle_deg.is_finite() && angle_deg > 0.0 && angle_deg <= 360.0) {
         return Err(format!("旋转角必须在 (0,360]，实得 {angle_deg}"));
     }
@@ -373,7 +390,7 @@ pub fn revolve(contour: &Contour, plane: Plane, angle_deg: f32, segs: usize) -> 
     let (o, u_ax, v_ax) = frame(plane);
     let n_ax = cross(u_ax, v_ax);
     let full = (angle_deg - 360.0).abs() < 1e-6;
-    let k = segs.max(3) * if full { 1 } else { 1 };
+    let k = segs.max(3);
     let steps = if full { k } else { k + 1 }; // 部分角需要 θ 处的一圈
     let n_pts = pts.len();
     let mut verts = Vec::with_capacity(steps * n_pts);
@@ -454,7 +471,11 @@ mod tests {
         assert_eq!(m.tris.len(), 12, "2 个盖各 2 三角 + 4 面侧壁各 2");
         assert!(m.is_closed(), "必须水密");
         assert_eq!(m.euler(), 2, "拓扑球");
-        assert!((m.signed_volume() - 0.5).abs() < 1e-6, "体积 {}", m.signed_volume());
+        assert!(
+            (m.signed_volume() - 0.5).abs() < 1e-6,
+            "体积 {}",
+            m.signed_volume()
+        );
     }
 
     #[test]
@@ -462,7 +483,11 @@ mod tests {
         let mut pts = ccw_square();
         pts.reverse();
         let m = extrude(&Contour(pts), Plane::Xy, 0.25).unwrap();
-        assert!((m.signed_volume() - 0.25).abs() < 1e-6, "体积 {}", m.signed_volume());
+        assert!(
+            (m.signed_volume() - 0.25).abs() < 1e-6,
+            "体积 {}",
+            m.signed_volume()
+        );
         assert!(m.is_closed());
     }
 
@@ -498,7 +523,10 @@ mod tests {
         ] {
             let m = extrude(&Contour(ccw_square()), plane, 1.0).unwrap();
             for v in &m.verts {
-                assert!((v[axis] - expect).abs() <= 1.0 + 1e-6, "{plane:?} 的 {axis} 轴越界");
+                assert!(
+                    (v[axis] - expect).abs() <= 1.0 + 1e-6,
+                    "{plane:?} 的 {axis} 轴越界"
+                );
             }
             let mut lo = [f32::INFINITY; 3];
             let mut hi = [f32::NEG_INFINITY; 3];
@@ -508,7 +536,10 @@ mod tests {
                     hi[a] = hi[a].max(v[a]);
                 }
             }
-            assert!((hi[axis] - lo[axis] - 1.0).abs() < 1e-6, "{plane:?} 拉伸长度不对");
+            assert!(
+                (hi[axis] - lo[axis] - 1.0).abs() < 1e-6,
+                "{plane:?} 拉伸长度不对"
+            );
         }
     }
 
@@ -518,19 +549,23 @@ mod tests {
         assert!(extrude(&Contour(ccw_square()), Plane::Xy, f32::NAN).is_err());
         assert!(extrude(&Contour(vec![[0.0, 0.0], [1.0, 1.0]]), Plane::Xy, 1.0).is_err());
         // 共线：面积 0
-        assert!(extrude(
-            &Contour(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]),
-            Plane::Xy,
-            1.0
-        )
-        .is_err());
+        assert!(
+            extrude(
+                &Contour(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]),
+                Plane::Xy,
+                1.0
+            )
+            .is_err()
+        );
         // 自交：蝴蝶结
-        assert!(extrude(
-            &Contour(vec![[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0]]),
-            Plane::Xy,
-            1.0
-        )
-        .is_err());
+        assert!(
+            extrude(
+                &Contour(vec![[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0]]),
+                Plane::Xy,
+                1.0
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -562,13 +597,15 @@ mod tests {
     #[test]
     fn texture_is_a_geometry_noop() {
         use super::super::ir::{Attach, Id, Op, Part, Place};
-        let base = || vec![
-            Op::Sketch {
-                plane: Plane::Xy,
-                profile: Contour(ccw_square()),
-            },
-            Op::Extrude { distance: 0.5 },
-        ];
+        let base = || {
+            vec![
+                Op::Sketch {
+                    plane: Plane::Xy,
+                    profile: Contour(ccw_square()),
+                },
+                Op::Extrude { distance: 0.5 },
+            ]
+        };
         let mk = |ops| Part {
             id: Id::new("p").unwrap(),
             attach: Attach::Base(Place::IDENTITY),
@@ -576,7 +613,9 @@ mod tests {
         };
         let a = build_part(&mk(base())).unwrap();
         let mut with_tex = base();
-        with_tex.push(Op::Texture { name: "steel".into() });
+        with_tex.push(Op::Texture {
+            name: "steel".into(),
+        });
         let b = build_part(&mk(with_tex)).unwrap();
         assert_eq!(a, b, "贴图只改材质，不该动几何");
     }
@@ -595,11 +634,20 @@ mod tests {
             id: Id::new("plate").unwrap(),
             attach: Attach::Base(Place::IDENTITY),
             ops: vec![
-                Op::Sketch { plane: Plane::Xy, profile: Contour(big) },
+                Op::Sketch {
+                    plane: Plane::Xy,
+                    profile: Contour(big),
+                },
                 Op::Extrude { distance: 1.0 },
-                Op::Sketch { plane: Plane::Xy, profile: Contour(cut) },
+                Op::Sketch {
+                    plane: Plane::Xy,
+                    profile: Contour(cut),
+                },
                 Op::Extrude { distance: 1.0 },
-                Op::Boolean { kind: BoolKind::Difference, with: 0 },
+                Op::Boolean {
+                    kind: BoolKind::Difference,
+                    with: 0,
+                },
             ],
         };
         let bodies = build_part_at(&p, 48).unwrap();
@@ -633,7 +681,11 @@ mod tests {
         assert_eq!(q.euler(), 2, "部分角有端盖，拓扑是球");
         let want = std::f32::consts::FRAC_PI_2 * 1.5;
         let e = (q.signed_volume() - want).abs() / want;
-        assert!(e < 2e-3, "90° 体积 {} 应≈{want}（相对误差 {e}）", q.signed_volume());
+        assert!(
+            e < 2e-3,
+            "90° 体积 {} 应≈{want}（相对误差 {e}）",
+            q.signed_volume()
+        );
     }
 
     #[test]
@@ -664,7 +716,11 @@ mod tests {
         assert!(bodies[0].is_closed());
         let want = 3.0 * std::f32::consts::PI;
         let e = (bodies[0].signed_volume() - want).abs() / want;
-        assert!(e < 0.01, "体积 {} 应≈{want}（相对误差 {e}）", bodies[0].signed_volume());
+        assert!(
+            e < 0.01,
+            "体积 {} 应≈{want}（相对误差 {e}）",
+            bodies[0].signed_volume()
+        );
     }
 
     #[test]
@@ -674,7 +730,10 @@ mod tests {
             id: Id::new("box").unwrap(),
             attach: Attach::Base(Place::IDENTITY),
             ops: vec![
-                Op::Sketch { plane: Plane::Xy, profile: Contour(ccw_square()) },
+                Op::Sketch {
+                    plane: Plane::Xy,
+                    profile: Contour(ccw_square()),
+                },
                 Op::Extrude { distance: 1.0 },
                 Op::Fillet { radius: 0.1 },
             ],
@@ -723,10 +782,22 @@ mod tests {
         // 第二件挂在母件坐标系 +X 2 m ⇒ 世界平移 (0,2,0)，故 y∈[2,3]。
         let xs: Vec<f32> = out[1].1[0].verts.iter().map(|v| v[0]).collect();
         let ys: Vec<f32> = out[1].1[0].verts.iter().map(|v| v[1]).collect();
-        let (xmin, xmax) = (xs.iter().cloned().fold(f32::INFINITY, f32::min), xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max));
-        let (ymin, ymax) = (ys.iter().cloned().fold(f32::INFINITY, f32::min), ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max));
-        assert!((xmin + 1.0).abs() < 1e-5 && (xmax - 0.0).abs() < 1e-5, "x 范围 {xmin}..{xmax}");
-        assert!((ymin - 2.0).abs() < 1e-5 && (ymax - 3.0).abs() < 1e-5, "y 范围 {ymin}..{ymax}");
+        let (xmin, xmax) = (
+            xs.iter().cloned().fold(f32::INFINITY, f32::min),
+            xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max),
+        );
+        let (ymin, ymax) = (
+            ys.iter().cloned().fold(f32::INFINITY, f32::min),
+            ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max),
+        );
+        assert!(
+            (xmin + 1.0).abs() < 1e-5 && (xmax - 0.0).abs() < 1e-5,
+            "x 范围 {xmin}..{xmax}"
+        );
+        assert!(
+            (ymin - 2.0).abs() < 1e-5 && (ymax - 3.0).abs() < 1e-5,
+            "y 范围 {ymin}..{ymax}"
+        );
         // 刚体变换不改变体积与水密性
         for (_, bodies) in &out {
             for b in bodies {
@@ -748,10 +819,13 @@ mod tests {
                     id: Id::new("ghost").unwrap(),
                     place: Place::IDENTITY,
                 },
-                ops: vec![Op::Sketch {
-                    plane: Plane::Xy,
-                    profile: Contour(ccw_square()),
-                }, Op::Extrude { distance: 1.0 }],
+                ops: vec![
+                    Op::Sketch {
+                        plane: Plane::Xy,
+                        profile: Contour(ccw_square()),
+                    },
+                    Op::Extrude { distance: 1.0 },
+                ],
             })],
         };
         let e = compose(&asm, Place::IDENTITY).unwrap_err();

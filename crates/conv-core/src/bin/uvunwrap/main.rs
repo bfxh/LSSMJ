@@ -12,7 +12,8 @@ use conv_core::design::eval::Mesh;
 use conv_core::design::uv;
 
 fn read_obj(path: &Path) -> Result<Mesh, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("读不了 {}：{e}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("读不了 {}：{e}", path.display()))?;
     let mut verts = Vec::new();
     let mut tris = Vec::new();
     for (ln, line) in text.lines().enumerate() {

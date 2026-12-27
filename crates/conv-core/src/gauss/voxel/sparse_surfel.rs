@@ -24,7 +24,6 @@ pub struct SparseSurfel {
     data: Vec<Option<Vec<f32>>>,
     knowns: Vec<Option<Vec<u8>>>,
     data_in: Vec<Option<Vec<f32>>>,
-    knowns_in: Vec<Option<Vec<u8>>>,
     double_sided: bool,
 }
 
@@ -59,15 +58,51 @@ impl SparseSurfel {
             let mut num_in = vec![0f32; l * l * l];
             let mut den_in = vec![0f32; l * l * l];
             splat_surfel_block(
-                &prepared, &bins[id], &grid, x0, y0, z0, block, n, l, clamp_abs, 1, &mut num,
+                &prepared,
+                &bins[id],
+                &grid,
+                x0,
+                y0,
+                z0,
+                block,
+                n,
+                l,
+                clamp_abs,
+                1,
+                opts.fast_exp,
+                &mut num,
                 &mut den,
             );
             splat_surfel_block(
-                &prepared, &bins[id], &grid, x0, y0, z0, block, n, l, clamp_abs, 0, &mut num,
+                &prepared,
+                &bins[id],
+                &grid,
+                x0,
+                y0,
+                z0,
+                block,
+                n,
+                l,
+                clamp_abs,
+                0,
+                opts.fast_exp,
+                &mut num,
                 &mut den,
             );
             splat_surfel_block(
-                &prepared, &bins[id], &grid, x0, y0, z0, block, n, l, clamp_abs, -1, &mut num_in,
+                &prepared,
+                &bins[id],
+                &grid,
+                x0,
+                y0,
+                z0,
+                block,
+                n,
+                l,
+                clamp_abs,
+                -1,
+                opts.fast_exp,
+                &mut num_in,
                 &mut den_in,
             );
             let out = post_surfel_block(
@@ -115,7 +150,7 @@ impl SparseSurfel {
                 knowns_in[id] = Some(inn.1);
             }
         }
-            if let Some(t) = opts.shell_thickness {
+        if opts.shell_thickness.is_some() {
             let half = 0.0; // DEBUG: disable offset
             for id in 0..data.len() {
                 if let (Some(dout), Some(din)) = (data[id].as_mut(), data_in[id].as_mut()) {
@@ -134,9 +169,27 @@ impl SparseSurfel {
         }
         let sealed_interior = if seal {
             let t = std::time::Instant::now();
-            let mut sealed = seal_blocks(&mut data, Some(&knowns), &grid, block, per, blocks, outside);
+            let mut sealed = seal_blocks(
+                &mut data,
+                Some(&knowns),
+                &grid,
+                block,
+                per,
+                blocks,
+                outside,
+                opts.threads,
+            );
             if opts.shell_thickness.is_some() {
-                sealed += seal_blocks(&mut data_in, Some(&knowns_in), &grid, block, per, blocks, outside);
+                sealed += seal_blocks(
+                    &mut data_in,
+                    Some(&knowns_in),
+                    &grid,
+                    block,
+                    per,
+                    blocks,
+                    outside,
+                    opts.threads,
+                );
             }
             if std::env::var_os("LSSMJ_STAGE_DEBUG").is_some() {
                 eprintln!(
@@ -158,7 +211,6 @@ impl SparseSurfel {
             data,
             knowns,
             data_in,
-            knowns_in,
             double_sided: opts.shell_thickness.is_some(),
         })
     }
@@ -213,6 +265,7 @@ fn splat_surfel_block(
     l: usize,
     clamp_abs: f32,
     filter: i8,
+    fast: bool,
     num: &mut [f32],
     den: &mut [f32],
 ) {
@@ -250,7 +303,12 @@ fn splat_surfel_block(
                         continue;
                     }
                     let dist = dot(d, g.normal).clamp(-clamp_abs, clamp_abs);
-                    let w = g.opacity * (-0.5 * m).exp();
+                    let w = g.opacity
+                        * if fast {
+                            super::fast_exp::fast_exp(-0.5 * m)
+                        } else {
+                            (-0.5 * m).exp()
+                        };
                     let idx = row + (x as i32 - gx0) as usize;
                     num[idx] += w * dist;
                     den[idx] += w;
@@ -306,6 +364,16 @@ fn post_surfel_block(
         }
     }
     (values, known, observed)
+}
+
+fn merge_mesh(mut a: Mesh, b: Mesh) -> Mesh {
+    let base = a.positions.len() as u32;
+    a.positions.extend(b.positions);
+    a.normals.extend(b.normals);
+    a.indices.extend(b.indices.into_iter().map(|i| i + base));
+    a.stats.vertices = a.positions.len();
+    a.stats.triangles = a.indices.len() / 3;
+    a
 }
 
 #[cfg(test)]
@@ -471,14 +539,4 @@ mod tests {
         assert!(rel < 1e-3, "volume rel {rel}");
         assert_eq!(dm.stats.chi, sm.stats.chi);
     }
-}
-
-fn merge_mesh(mut a: Mesh, b: Mesh) -> Mesh {
-    let base = a.positions.len() as u32;
-    a.positions.extend(b.positions);
-    a.normals.extend(b.normals);
-    a.indices.extend(b.indices.into_iter().map(|i| i + base));
-    a.stats.vertices = a.positions.len();
-    a.stats.triangles = a.indices.len() / 3;
-    a
 }

@@ -327,7 +327,13 @@ mod tests {
 
     /// 一个能过的最小方案：1 系统 / 1 总成（含子总成）/ 3 零件。
     fn good() -> Design {
-        let bolt = Part::slab(id("bolt"), Attach::Base(Place::IDENTITY), Plane::Xy, square(), 0.1);
+        let bolt = Part::slab(
+            id("bolt"),
+            Attach::Base(Place::IDENTITY),
+            Plane::Xy,
+            square(),
+            0.1,
+        );
         let plate = Part {
             id: id("plate"),
             attach: Attach::To {
@@ -424,10 +430,14 @@ mod tests {
         }
         let e = validate(&d).unwrap_err();
         assert!(
-            e.iter().any(|x| x.path == "frame/leg_l/bolt@0" && x.msg.contains("没有草图")),
+            e.iter()
+                .any(|x| x.path == "frame/leg_l/bolt@0" && x.msg.contains("没有草图")),
             "{e:?}"
         );
-        assert!(e.iter().any(|x| x.path == "frame/leg_l/bolt" && x.msg.contains("没有产出")));
+        assert!(
+            e.iter()
+                .any(|x| x.path == "frame/leg_l/bolt" && x.msg.contains("没有产出"))
+        );
     }
 
     #[test]
@@ -451,7 +461,10 @@ mod tests {
             }; // 自相矛盾：第一个零件不能挂
         }
         let e = validate(&d).unwrap_err();
-        assert!(e.iter().any(|x| x.msg.contains("第一个零件必须用 Base")), "{e:?}");
+        assert!(
+            e.iter().any(|x| x.msg.contains("第一个零件必须用 Base")),
+            "{e:?}"
+        );
     }
 
     #[test]
@@ -493,7 +506,10 @@ mod tests {
             });
         }
         let e = validate(&d).unwrap_err();
-        assert!(e.iter().any(|x| x.msg.contains("布尔引用了第 1 个实体")), "{e:?}");
+        assert!(
+            e.iter().any(|x| x.msg.contains("布尔引用了第 1 个实体")),
+            "{e:?}"
+        );
     }
 
     #[test]

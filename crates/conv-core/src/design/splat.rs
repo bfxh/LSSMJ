@@ -216,7 +216,10 @@ mod tests {
         assert_eq!(c.iter().sum::<usize>(), 1200);
         for (a, n) in areas.iter().zip(&c) {
             let expect = (a / total) * 1200.0;
-            assert!((*n as f32 - expect).abs() <= 1.0 + 1e-4, "面积 {a} 分到 {n}，应≈{expect}");
+            assert!(
+                (*n as f32 - expect).abs() <= 1.0 + 1e-4,
+                "面积 {a} 分到 {n}，应≈{expect}"
+            );
         }
     }
 
@@ -234,16 +237,27 @@ mod tests {
         let gs = surfels(&m, 32.0, [0.2, 0.4, 0.6]).unwrap();
         let (buf, st) = codec::pack(&gs);
         assert_eq!(st.bytes, codec::bytes_for(gs.len()));
-        assert_eq!(st.bytes, gs.len() * codec::BYTES_PER_GAUSS + (gs.len().div_ceil(codec::CHUNK)) * codec::CHUNK_HEADER);
+        assert_eq!(
+            st.bytes,
+            gs.len() * codec::BYTES_PER_GAUSS
+                + (gs.len().div_ceil(codec::CHUNK)) * codec::CHUNK_HEADER
+        );
         let back = codec::unpack(&buf).unwrap();
         assert_eq!(back.len(), gs.len());
         // 回读后法向仍与原法向同向（旋转经 10 bit 量化）
         for (a, b) in gs.iter().zip(&back) {
-            assert!(a.normal.is_some() && b.normal.is_none(), "码不含法线，回读为 None");
+            assert!(
+                a.normal.is_some() && b.normal.is_none(),
+                "码不含法线，回读为 None"
+            );
             let ca = a.covariance();
             let cb = b.covariance();
-            let num: f32 = (0..3).map(|i| (0..3).map(|j| (ca[i][j] - cb[i][j]).powi(2)).sum::<f32>()).sum();
-            let den: f32 = (0..3).map(|i| (0..3).map(|j| ca[i][j] * ca[i][j]).sum::<f32>()).sum();
+            let num: f32 = (0..3)
+                .map(|i| (0..3).map(|j| (ca[i][j] - cb[i][j]).powi(2)).sum::<f32>())
+                .sum();
+            let den: f32 = (0..3)
+                .map(|i| (0..3).map(|j| ca[i][j] * ca[i][j]).sum::<f32>())
+                .sum();
             assert!((num / den.max(1e-20)).sqrt() < 0.2, "回读协方差偏差过大");
         }
     }
