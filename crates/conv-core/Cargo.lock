@@ -140,6 +140,7 @@ dependencies = [
  "fast-surface-nets",
  "flate2",
  "pollster",
+ "trit-core",
  "wgpu",
 ]
 
@@ -915,6 +916,10 @@ checksum = "e95f91fcc7a621e8b030f6aa23c71fe9838ae2fb4d8118b75602a328f5144044"
 dependencies = [
  "pin-project-lite",
 ]
+
+[[package]]
+name = "trit-core"
+version = "0.12.0"
 
 [[package]]
 name = "unicode-ident"

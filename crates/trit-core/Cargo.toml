@@ -1,0 +1,8 @@
+[package]
+name = "trit-core"
+version = "0.12.0"
+edition = "2024"
+publish = false
+description = "LSSMJ 依赖的三值符号场与三态等值面提取（vendored signfield 子集）"
+
+[dependencies]
